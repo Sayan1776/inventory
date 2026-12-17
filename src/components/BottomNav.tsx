@@ -26,21 +26,21 @@ export function BottomNav({ active, onHome, onLibrary, onAdd, onShelves }: Botto
       data-testid={testId}
       aria-current={isActive ? "page" : undefined}
       className={cn(
-        "flex h-14 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors",
-        isActive ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)]"
+        "flex h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-full text-[11px] font-medium transition-colors",
+        isActive ? "text-[var(--ink-primary)]" : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
       )}
     >
-      <Icon className="h-5 w-5" strokeWidth={isActive ? 2.4 : 1.9} />
-      {label}
+      <Icon className="h-[19px] w-[19px]" strokeWidth={isActive ? 2.3 : 1.85} />
+      <span>{label}</span>
     </button>
   );
 
   return (
-    <nav
-      aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--bg-glass)] pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
-    >
-      <div className="mx-auto grid max-w-md grid-cols-4 items-center">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+      <nav
+        aria-label="Primary"
+        className="pointer-events-auto mx-auto grid max-w-[360px] grid-cols-4 items-center gap-1 rounded-full border border-[var(--border-strong)] bg-[var(--bg-glass)] px-2 py-1.5 shadow-[var(--shadow-pop)] backdrop-blur-md"
+      >
         {item("Home", Home, active === "overview", onHome)}
         {item("Library", Library, active === "library", onLibrary)}
         <button
@@ -48,12 +48,12 @@ export function BottomNav({ active, onHome, onLibrary, onAdd, onShelves }: Botto
           onClick={onAdd}
           aria-label="Add title"
           data-testid="add-title-fab"
-          className="mx-auto -mt-5 inline-flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-[var(--action)] text-[var(--action-fg)] shadow-[0_10px_24px_-8px_rgba(0,0,0,0.6)] transition-transform active:scale-95"
+          className="mx-auto inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-[var(--action)] text-[var(--action-fg)] shadow-[0_8px_20px_-6px_rgba(0,0,0,0.65)] transition-transform active:scale-95"
         >
           <Plus className="h-5 w-5" strokeWidth={2.5} />
         </button>
         {item("Shelves", Rows3, onShelf, onShelves)}
-      </div>
-    </nav>
+      </nav>
+    </div>
   );
 }

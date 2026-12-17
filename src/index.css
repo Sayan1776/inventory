@@ -1,11 +1,11 @@
-/* AniVault design system: ink-blue canvas, cover-driven colour, Bricolage Grotesque + Geist */
+/* AniVault design system: obsidian screening room, artwork-driven spotlight, Bricolage Grotesque + Geist */
 @import "tailwindcss" source("../src");
 
 :root {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Bricolage Grotesque Variable", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 
-  /* Radius scale follows hierarchy: controls < cards < panels < hero */
+  /* Radius hierarchy: controls < cards < panels < stage */
   --r-sm: 8px;
   --r-md: 12px;
   --r-lg: 16px;
@@ -13,45 +13,45 @@
   --r-hero: 28px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
 
-  /* Dark theme (default) */
-  --bg-canvas: #0c0d13;
-  --bg-surface: #13151e;
-  --bg-elevated: #1a1d29;
-  --bg-interactive: #242837;
-  --bg-scrim: rgba(6, 7, 11, 0.78);
-  --bg-glass: rgba(12, 13, 19, 0.72);
+  /* Dark screening room (default) */
+  --bg-canvas: #08090d;
+  --bg-surface: #101219;
+  --bg-elevated: #171a24;
+  --bg-interactive: #212533;
+  --bg-scrim: rgba(4, 5, 9, 0.8);
+  --bg-glass: rgba(8, 9, 13, 0.82);
 
-  --ink-primary: #eef0f7;
-  --ink-secondary: #a7acc2;
-  --ink-muted: #7e849c;
+  --ink-primary: #f5f4f0;
+  --ink-secondary: #a2a7bd;
+  --ink-muted: #767c94;
 
-  --border-subtle: rgba(238, 240, 247, 0.075);
-  --border-strong: rgba(238, 240, 247, 0.15);
+  --border-subtle: rgba(245, 244, 240, 0.08);
+  --border-strong: rgba(245, 244, 240, 0.16);
 
-  /* Primary action is neutral; colour comes from the artwork */
-  --action: #eef0f7;
-  --action-fg: #0c0d13;
+  /* Primary action: crisp warm ivory; colour comes from the artwork */
+  --action: #f5f4f0;
+  --action-fg: #08090d;
   --action-hover: #ffffff;
 
   /* Fallback accent when a title has no cover colour */
-  --accent-default: #9aa6ff;
-  --accent-fg: #0c0d13;
-  --accent-soft: rgba(154, 166, 255, 0.14);
-  --accent-danger: #f2777a;
-  --accent-danger-fg: #1a0b0c;
-  --accent-focus: #b9c1ff;
+  --accent-default: #8fa4ff;
+  --accent-fg: #08090d;
+  --accent-soft: rgba(143, 164, 255, 0.14);
+  --accent-danger: #ef7579;
+  --accent-danger-fg: #18090a;
+  --accent-focus: #b3c0ff;
 
-  /* Status palette: one hue per shelf, used consistently everywhere */
-  --st-watching: #86b4ff;
-  --st-reading: #6fd6e6;
-  --st-completed: #6fd9a2;
-  --st-on_hold: #f2c56b;
-  --st-dropped: #f28b8b;
-  --st-planned: #b7a1ff;
+  /* Shelf spectrum: one clear hue per shelf */
+  --st-watching: #7ab3ff;
+  --st-reading: #5cd4c8;
+  --st-completed: #6ee09e;
+  --st-on_hold: #f0bf63;
+  --st-dropped: #ef7f83;
+  --st-planned: #b49cff;
 
-  --shadow-pop: 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-subtle);
+  --shadow-pop: 0 28px 70px -14px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--border-subtle);
 
   /* shadcn bridge */
   --background: var(--bg-canvas);
@@ -78,39 +78,39 @@
 }
 
 html.light {
-  --bg-canvas: #f3f4f8;
+  --bg-canvas: #f3f3ef;
   --bg-surface: #ffffff;
-  --bg-elevated: #eceef4;
-  --bg-interactive: #e1e4ee;
-  --bg-scrim: rgba(18, 20, 30, 0.54);
-  --bg-glass: rgba(243, 244, 248, 0.78);
+  --bg-elevated: #eaeae4;
+  --bg-interactive: #deded6;
+  --bg-scrim: rgba(14, 15, 22, 0.56);
+  --bg-glass: rgba(243, 243, 239, 0.86);
 
-  --ink-primary: #12141d;
-  --ink-secondary: #4a5068;
-  --ink-muted: #666c85;
+  --ink-primary: #111218;
+  --ink-secondary: #4a4f63;
+  --ink-muted: #686d82;
 
-  --border-subtle: rgba(18, 20, 29, 0.09);
-  --border-strong: rgba(18, 20, 29, 0.2);
+  --border-subtle: rgba(17, 18, 24, 0.09);
+  --border-strong: rgba(17, 18, 24, 0.2);
 
-  --action: #12141d;
-  --action-fg: #ffffff;
+  --action: #111218;
+  --action-fg: #f5f4f0;
   --action-hover: #000000;
 
-  --accent-default: #4a58d6;
+  --accent-default: #4858d6;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(74, 88, 214, 0.1);
+  --accent-soft: rgba(72, 88, 214, 0.11);
   --accent-danger: #c53b3f;
   --accent-danger-fg: #ffffff;
-  --accent-focus: #4a58d6;
+  --accent-focus: #4858d6;
 
-  --st-watching: #2f62d6;
-  --st-reading: #0f7f93;
-  --st-completed: #17824f;
-  --st-on_hold: #a26b08;
-  --st-dropped: #c23f3f;
-  --st-planned: #6a4fd1;
+  --st-watching: #295ed4;
+  --st-reading: #0d7e82;
+  --st-completed: #16804d;
+  --st-on_hold: #a26906;
+  --st-dropped: #c23f42;
+  --st-planned: #684cd1;
 
-  --shadow-pop: 0 24px 60px -16px rgba(18, 20, 40, 0.28), 0 0 0 1px var(--border-subtle);
+  --shadow-pop: 0 24px 60px -16px rgba(17, 18, 34, 0.26), 0 0 0 1px var(--border-subtle);
   color-scheme: light;
 }
 
@@ -126,6 +126,7 @@ html.light {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    -webkit-tap-highlight-color: transparent;
   }
 
   * {
@@ -169,10 +170,10 @@ html.light {
 
 /* Cover-driven colour: --cover is set inline from the entry's accent */
 html.light .cover-tone {
-  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 78%, #1a1f33);
+  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 78%, #15192a);
 }
 html:not(.light) .cover-tone {
-  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 76%, white);
+  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 78%, white);
 }
 
 .av-fill {
@@ -181,7 +182,7 @@ html:not(.light) .cover-tone {
   border-radius: inherit;
   background: var(--tone, var(--accent-default));
   transform-origin: left center;
-  transition: transform 520ms var(--ease-out);
+  transition: transform 480ms var(--ease-out);
 }
 
 .scrollbar-none {
@@ -193,16 +194,16 @@ html:not(.light) .cover-tone {
 
 /* Poster interactions: pre-rasterized glow shadow fades via opacity (GPU-composited) */
 .av-poster-glow {
-  box-shadow: 0 24px 42px -22px color-mix(in oklab, var(--cover, var(--accent-default)) 75%, transparent),
-    0 0 0 1px color-mix(in oklab, var(--tone, var(--accent-default)) 55%, transparent);
-  transition: opacity 240ms var(--ease-out);
+  box-shadow: 0 24px 44px -20px color-mix(in oklab, var(--cover, var(--accent-default)) 80%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--tone, var(--accent-default)) 60%, transparent);
+  transition: opacity 220ms var(--ease-out);
 }
 .av-poster:hover .av-poster-glow,
 .av-poster:focus-within .av-poster-glow {
   opacity: 1;
 }
 .av-poster-img {
-  transition: transform 520ms var(--ease-out);
+  transition: transform 480ms var(--ease-out);
 }
 .av-poster:hover .av-poster-img {
   transform: scale(1.045);
@@ -223,36 +224,36 @@ html:not(.light) .cover-tone {
   animation: av-shimmer 1.6s linear infinite;
 }
 
-/* The one orchestrated moment: the Continue hero arrives */
+/* Orchestrated Spotlight Stage reveal */
 @keyframes av-hero-backdrop {
   from {
     opacity: 0;
-    transform: scale(1.12);
+    transform: scale(1.08);
   }
   to {
     opacity: 1;
-    transform: scale(1.02);
+    transform: scale(1.01);
   }
 }
 @keyframes av-rise {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translate3d(0, 12px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 .av-hero-backdrop {
-  animation: av-hero-backdrop 850ms var(--ease-out) both;
+  animation: av-hero-backdrop 800ms var(--ease-out) both;
 }
 .av-hero-backdrop-blur {
-  animation: av-fade 360ms var(--ease-out) both;
+  animation: av-fade 320ms var(--ease-out) both;
 }
 .av-rise {
-  animation: av-rise 640ms var(--ease-out) both;
-  animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+  animation: av-rise 520ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 55ms + 80ms);
 }
 
 @keyframes av-fade {
@@ -264,7 +265,7 @@ html:not(.light) .cover-tone {
   }
 }
 .av-screen-enter {
-  animation: av-fade 220ms ease-out both;
+  animation: av-fade 200ms ease-out both;
 }
 
 /* Toast */
@@ -418,14 +419,14 @@ html:not(.light) .cover-tone {
 @keyframes av-tick {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 .av-tick {
   display: inline-block;
-  animation: av-tick 320ms var(--ease-out) both;
+  animation: av-tick 300ms var(--ease-out) both;
 }

@@ -24,6 +24,7 @@ import {
   RELEASE_STATUS_META,
   type ContentType,
   type LibraryEntry,
+  type NavSection,
   type PersonalStatus,
   type ReleaseStatus,
   type SortKey,
@@ -34,6 +35,9 @@ interface LibraryViewProps {
   heading: string;
   subheading: string;
   entries: LibraryEntry[];
+  activeSection?: NavSection;
+  counts?: Record<NavSection, number>;
+  onSelectSection?: (section: NavSection) => void;
   formatFilter: ContentType | "all";
   onChangeFormatFilter: (value: ContentType | "all") => void;
   personalFilter: PersonalStatus | "all";
@@ -59,6 +63,16 @@ const FORMAT_TABS: Array<{ id: ContentType | "all"; label: string }> = [
   { id: "manhwa", label: "Manhwa" },
 ];
 
+const SHELF_TABS: Array<{ id: NavSection; label: string; color?: string }> = [
+  { id: "library", label: "All" },
+  { id: "watching", label: "Watching", color: "var(--st-watching)" },
+  { id: "reading", label: "Reading", color: "var(--st-reading)" },
+  { id: "planned", label: "Planned", color: "var(--st-planned)" },
+  { id: "on_hold", label: "On hold", color: "var(--st-on_hold)" },
+  { id: "completed", label: "Completed", color: "var(--st-completed)" },
+  { id: "dropped", label: "Dropped", color: "var(--st-dropped)" },
+];
+
 function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
     <button
@@ -77,6 +91,9 @@ export function LibraryView({
   heading,
   subheading,
   entries,
+  activeSection,
+  counts,
+  onSelectSection,
   formatFilter,
   onChangeFormatFilter,
   personalFilter,
@@ -110,6 +127,41 @@ export function LibraryView({
           {entries.length} {entries.length === 1 ? "title" : "titles"}
         </div>
       </header>
+
+      {activeSection && counts && onSelectSection && (
+        <div
+          className="scrollbar-none -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0"
+          role="navigation"
+          aria-label="Shelves"
+        >
+          {SHELF_TABS.map((tab) => {
+            const active = activeSection === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSelectSection(tab.id)}
+                className={cn(
+                  "inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors",
+                  active
+                    ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                    : "border-transparent bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                )}
+              >
+                {tab.color && (
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full"
+                    style={{ background: tab.color }}
+                  />
+                )}
+                <span>{tab.label}</span>
+                <span className="num text-[12.5px] text-[var(--ink-muted)]">{counts[tab.id]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -20,49 +20,29 @@ export function LibraryPulse({ counts, averageRating, onSelect }: LibraryPulsePr
 
   return (
     <section
-      aria-label="Library summary"
-      className="grid gap-6 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 sm:p-6 lg:grid-cols-[200px_1fr] lg:gap-10"
+      aria-label="Library shelves"
+      className="space-y-4 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 sm:px-6 sm:py-5"
     >
-      <button
-        type="button"
-        onClick={() => onSelect("library")}
-        className="group flex cursor-pointer items-end gap-4 text-left lg:flex-col lg:items-start lg:justify-between"
-      >
-        <div>
-          <div className="num font-display text-[56px] font-semibold leading-none tracking-[-0.04em] text-[var(--ink-primary)]">
-            {counts.library}
-          </div>
-          <div className="mt-1.5 text-[14px] text-[var(--ink-secondary)] transition-colors group-hover:text-[var(--ink-primary)]">
-            {counts.library === 1 ? "title in your vault" : "titles in your vault"}
-          </div>
-        </div>
-        {averageRating !== null && (
-          <div className="ml-auto text-right lg:ml-0 lg:text-left">
-            <div className="num text-[20px] font-semibold text-[var(--ink-primary)]">{averageRating.toFixed(1)}</div>
-            <div className="text-[13px] text-[var(--ink-muted)]">average rating</div>
-          </div>
-        )}
-      </button>
-
-      <div className="min-w-0 space-y-5 self-center">
-        <div
-          className="flex h-3 w-full gap-[3px] overflow-hidden rounded-full bg-[var(--bg-elevated)]"
-          role="img"
-          aria-label={segments.filter((s) => s.value > 0).map((s) => `${s.value} ${s.label.toLowerCase()}`).join(", ")}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => onSelect("library")}
+          className="group flex cursor-pointer items-baseline gap-2.5 text-left"
         >
-          {sum > 0 &&
-            segments
-              .filter((s) => s.value > 0)
-              .map((s) => (
-                <span
-                  key={s.id}
-                  className="h-full rounded-full transition-[flex-grow] duration-500"
-                  style={{ flexGrow: s.value, flexBasis: 0, minWidth: 10, background: s.color }}
-                />
-              ))}
-        </div>
+          <span className="num font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--ink-primary)]">
+            {counts.library}
+          </span>
+          <span className="text-[14px] text-[var(--ink-secondary)] transition-colors group-hover:text-[var(--ink-primary)]">
+            {counts.library === 1 ? "title in vault" : "titles in vault"}
+          </span>
+          {averageRating !== null && (
+            <span className="num ml-1 rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[12.5px] font-medium text-[var(--ink-secondary)]">
+              {averageRating.toFixed(1)} avg
+            </span>
+          )}
+        </button>
 
-        <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="scrollbar-none -mx-1 flex items-center gap-1 overflow-x-auto px-1">
           {segments.map((s) => (
             <button
               key={s.id}
@@ -70,18 +50,42 @@ export function LibraryPulse({ counts, averageRating, onSelect }: LibraryPulsePr
               data-stat-cell={s.id}
               onClick={() => onSelect(s.id)}
               className={cn(
-                "group flex cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] px-3 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]",
-                s.value === 0 && "opacity-60"
+                "group inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-[13px] transition-colors hover:bg-[var(--bg-elevated)]",
+                s.value === 0 && "opacity-55"
               )}
             >
-              <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: s.color }} />
-              <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{ background: s.color }}
+              />
+              <span className="text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
                 {s.label}
               </span>
-              <span className="num text-[14px] font-semibold text-[var(--ink-primary)]">{s.value}</span>
+              <span className="num font-semibold text-[var(--ink-primary)]">{s.value}</span>
             </button>
           ))}
         </div>
+      </div>
+
+      <div
+        className="flex h-1.5 w-full gap-[3px] overflow-hidden rounded-full bg-[var(--bg-elevated)] [contain:layout]"
+        role="img"
+        aria-label={segments
+          .filter((s) => s.value > 0)
+          .map((s) => `${s.value} ${s.label.toLowerCase()}`)
+          .join(", ")}
+      >
+        {sum > 0 &&
+          segments
+            .filter((s) => s.value > 0)
+            .map((s) => (
+              <span
+                key={s.id}
+                className="h-full rounded-full transition-[flex-grow] duration-500"
+                style={{ flexGrow: s.value, flexBasis: 0, minWidth: 10, background: s.color }}
+              />
+            ))}
       </div>
     </section>
   );

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
-import { Moon, Plus, Search, Sun, X } from "lucide-react";
+import { ChevronDown, Moon, Plus, Search, Settings, Sun, X } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
 import { ContinueHero } from "@/components/ContinueHero";
 import { EntryDetailDrawer } from "@/components/EntryDetailDrawer";
@@ -14,8 +14,10 @@ import { SidebarContent } from "@/components/Sidebar";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Toaster, type ToastItem } from "@/components/ui/toast";
+import { cn } from "@/lib/utils";
 import {
   createEntryApi,
   deleteEntryApi,
@@ -54,17 +56,19 @@ const VIEW_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
 function HomeSkeleton() {
   return (
     <div className="space-y-10" aria-busy="true" aria-label="Loading your library">
-      <div className="av-skeleton h-[440px] rounded-[var(--r-hero)] sm:h-[480px]" />
-      <div className="av-skeleton h-[152px] rounded-[var(--r-xl)]" />
-      <div className="space-y-4">
-        <div className="av-skeleton h-6 w-44 rounded-full" />
-        <div className="flex gap-4 overflow-hidden">
-          {Array.from({ length: 7 }).map((_, i) => (
-            <div key={i} className="w-[140px] shrink-0 space-y-2.5 sm:w-[164px] lg:w-[176px]">
-              <div className="av-skeleton aspect-[2/3] rounded-[14px]" />
-              <div className="av-skeleton h-3.5 w-3/4 rounded-full" />
-            </div>
-          ))}
+      <div className="av-skeleton h-[430px] w-full sm:h-[490px]" />
+      <div className="mx-auto max-w-[1360px] space-y-10 px-4 sm:px-6 lg:px-10">
+        <div className="av-skeleton h-[76px] rounded-[var(--r-xl)]" />
+        <div className="space-y-4">
+          <div className="av-skeleton h-6 w-44 rounded-full" />
+          <div className="flex gap-4 overflow-hidden">
+            {Array.from({ length: 7 }).map((_, i) => (
+              <div key={i} className="w-[140px] shrink-0 space-y-2.5 sm:w-[164px] lg:w-[176px]">
+                <div className="av-skeleton aspect-[2/3] rounded-[14px]" />
+                <div className="av-skeleton h-3.5 w-3/4 rounded-full" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -90,6 +94,8 @@ export function App() {
   const [systemDark, setSystemDark] = useState(true);
 
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [spotlightEntryId, setSpotlightEntryId] = useState<string | null>(null);
+  const [shelvesMenuOpen, setShelvesMenuOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LibraryEntry | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -141,7 +147,7 @@ export function App() {
     root.classList.add(resolvedTheme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", resolvedTheme === "dark" ? "#0c0d13" : "#f3f4f8");
+      meta.setAttribute("content", resolvedTheme === "dark" ? "#08090d" : "#f3f3ef");
     }
   }, [resolvedTheme]);
 
@@ -260,7 +266,12 @@ export function App() {
     [unfinishedByRecent]
   );
 
-  const heroEntry = inProgressSorted[0] || unfinishedByRecent[0] || null;
+  const spotlightCandidates =
+    inProgressSorted.length > 0 ? inProgressSorted : unfinishedByRecent;
+  const heroEntry =
+    spotlightCandidates.find((e) => e.id === spotlightEntryId) ||
+    spotlightCandidates[0] ||
+    null;
   const alsoInProgress = inProgressSorted.filter((e) => e.id !== heroEntry?.id);
   const pausedOrPlanned = unfinishedByRecent.filter(
     (e) =>
@@ -541,22 +552,25 @@ export function App() {
     </Button>
   );
 
-  return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-[248px] shrink-0 border-r border-[var(--border-subtle)] lg:block">
-        <SidebarContent
-          activeSection={activeSection}
-          onSelectSection={handleSelectSection}
-          counts={counts}
-          themeMode={themeMode}
-          resolvedTheme={resolvedTheme}
-          onToggleTheme={handleToggleTheme}
-          onOpenSettings={() => setSettingsOpen(true)}
-          backendConnected={backendConnected}
-        />
-      </aside>
+  const NAV_PILLS: Array<{ id: NavSection; label: string }> = [
+    { id: "overview", label: "Home" },
+    { id: "library", label: "Library" },
+    { id: "watching", label: "Watching" },
+    { id: "reading", label: "Reading" },
+  ];
 
+  const EXTRA_SHELVES: Array<{ id: NavSection; label: string; color: string }> = [
+    { id: "planned", label: "Planned", color: "var(--st-planned)" },
+    { id: "on_hold", label: "On hold", color: "var(--st-on_hold)" },
+    { id: "completed", label: "Completed", color: "var(--st-completed)" },
+    { id: "dropped", label: "Dropped", color: "var(--st-dropped)" },
+  ];
+
+  const onExtraShelf = EXTRA_SHELVES.some((s) => s.id === activeSection);
+  const activeExtraShelf = EXTRA_SHELVES.find((s) => s.id === activeSection);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
       {/* Mobile shelves sheet */}
       <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
         <SheetContent side="left" className="p-0" hideClose>
@@ -577,123 +591,241 @@ export function App() {
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] pt-[env(safe-area-inset-top)] backdrop-blur-md">
-          <div className="mx-auto flex max-w-[1320px] items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
-            <button
-              type="button"
-              onClick={() => handleSelectSection("overview")}
-              className="shrink-0 cursor-pointer lg:hidden"
-              aria-label="AniVault home"
-            >
-              <BrandMark />
-            </button>
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1360px] items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-10">
+          <button
+            type="button"
+            onClick={() => handleSelectSection("overview")}
+            className="flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] py-1 pr-1 text-left"
+            aria-label="AniVault home"
+          >
+            <BrandMark className="h-8 w-8" />
+            <span className="font-display hidden text-[19px] font-semibold tracking-[-0.03em] sm:inline">
+              AniVault
+            </span>
+          </button>
 
-            <div className="relative w-full max-w-lg flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--ink-muted)]" />
-              <Input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search titles and genres"
-                aria-label="Search library"
-                data-testid="global-search-input"
-                className="rounded-full bg-[var(--bg-surface)] pl-10 pr-12 [&::-webkit-search-cancel-button]:hidden"
-              />
-              {searchQuery ? (
+          <nav
+            aria-label="Primary sections"
+            className="hidden items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 lg:flex"
+          >
+            {NAV_PILLS.map((item) => {
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-nav={item.id}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => handleSelectSection(item.id)}
+                  className={cn(
+                    "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-medium transition-colors",
+                    active
+                      ? "bg-[var(--action)] text-[var(--action-fg)]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  )}
+                >
+                  <span>{item.label}</span>
+                  {item.id !== "overview" && (
+                    <span
+                      className={cn(
+                        "num text-[12px]",
+                        active ? "opacity-75" : "text-[var(--ink-muted)]"
+                      )}
+                    >
+                      {counts[item.id]}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            <Popover open={shelvesMenuOpen} onOpenChange={setShelvesMenuOpen}>
+              <PopoverTrigger asChild>
                 <button
                   type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
+                  className={cn(
+                    "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13.5px] font-medium transition-colors",
+                    onExtraShelf
+                      ? "bg-[var(--action)] text-[var(--action-fg)]"
+                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                  )}
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <span>{activeExtraShelf ? activeExtraShelf.label : "Shelves"}</span>
+                  <ChevronDown className="h-3.5 w-3.5 opacity-75" />
                 </button>
-              ) : (
-                <kbd
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-3 top-2.5 hidden h-5 min-w-5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] lg:inline-flex"
-                >
-                  /
-                </kbd>
-              )}
-            </div>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-56 p-1.5">
+                <div className="space-y-0.5">
+                  {EXTRA_SHELVES.map((shelf) => {
+                    const active = activeSection === shelf.id;
+                    return (
+                      <button
+                        key={shelf.id}
+                        type="button"
+                        data-nav={shelf.id}
+                        onClick={() => {
+                          handleSelectSection(shelf.id);
+                          setShelvesMenuOpen(false);
+                        }}
+                        className={cn(
+                          "flex h-9 w-full cursor-pointer items-center justify-between rounded-[var(--r-sm)] px-3 text-[13.5px] font-medium transition-colors",
+                          active
+                            ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)]"
+                            : "text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                        )}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full"
+                            style={{ background: shelf.color }}
+                          />
+                          {shelf.label}
+                        </span>
+                        <span className="num text-[12.5px] text-[var(--ink-muted)]">
+                          {counts[shelf.id]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
+          </nav>
 
-            <div className="ml-auto flex items-center gap-2">
-              {themeToggleButton}
-              <Button
+          <div className="relative min-w-0 flex-1 lg:ml-auto lg:max-w-[280px] xl:max-w-[340px]">
+            <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--ink-muted)]" />
+            <Input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search titles and genres"
+              aria-label="Search library"
+              data-testid="global-search-input"
+              className="rounded-full bg-[var(--bg-surface)] pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchQuery ? (
+              <button
                 type="button"
-                onClick={openAdd}
-                data-testid="add-title-btn"
-                className="hidden rounded-full pl-3.5 pr-4 sm:inline-flex"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2 top-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
               >
-                <Plus className="h-4 w-4" strokeWidth={2.5} />
-                <span>Add title</span>
-              </Button>
-            </div>
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className="pointer-events-none absolute right-3 top-2.5 hidden h-5 min-w-5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] lg:inline-flex"
+              >
+                /
+              </kbd>
+            )}
           </div>
-        </header>
 
-        <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pb-28 pt-6 sm:px-6 lg:px-8 lg:pb-14 lg:pt-8">
-          <div
-            key={
-              loading
-                ? "loading"
-                : activeSection === "overview" && searchQuery.trim()
-                  ? "overview-search"
-                  : activeSection
-            }
-            className="av-screen-enter space-y-12"
-          >
-            {loading ? (
-              <HomeSkeleton />
-            ) : activeSection === "overview" ? (
-              searchQuery.trim() ? (
-                <section className="space-y-6">
-                  <div className="flex items-center justify-between gap-3">
-                    <h1 className="font-display text-[28px] font-semibold head-balance">
-                      {overviewSearchMatches.length}{" "}
-                      {overviewSearchMatches.length === 1 ? "result" : "results"} for &ldquo;{searchQuery.trim()}&rdquo;
-                    </h1>
-                    <Button variant="ghost" size="sm" onClick={() => setSearchQuery("")}>
-                      Clear search
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <span
+              className="hidden h-2 w-2 rounded-full xl:inline-block"
+              style={{
+                background: backendConnected ? "var(--st-completed)" : "var(--st-watching)",
+              }}
+              title={
+                backendConnected
+                  ? "Connected to local db.json server"
+                  : isNativeApp()
+                    ? "Saved natively on this device"
+                    : "Saved on this device"
+              }
+            />
+            {themeToggleButton}
+            <Button
+              type="button"
+              variant="secondary"
+              size="icon"
+              onClick={() => setSettingsOpen(true)}
+              data-testid="settings-btn"
+              aria-label="Settings and backup"
+              className="rounded-full"
+            >
+              <Settings className="h-[18px] w-[18px]" />
+            </Button>
+            <Button
+              type="button"
+              onClick={openAdd}
+              data-testid="add-title-btn"
+              className="hidden rounded-full pl-3.5 pr-4 sm:inline-flex"
+            >
+              <Plus className="h-4 w-4" strokeWidth={2.5} />
+              <span>Add title</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="w-full flex-1 pb-28 lg:pb-14">
+        <div
+          key={
+            loading
+              ? "loading"
+              : activeSection === "overview" && searchQuery.trim()
+                ? "overview-search"
+                : activeSection
+          }
+          className="av-screen-enter"
+        >
+          {loading ? (
+            <HomeSkeleton />
+          ) : activeSection === "overview" ? (
+            searchQuery.trim() ? (
+              <section className="mx-auto max-w-[1360px] space-y-6 px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
+                <div className="flex items-center justify-between gap-3">
+                  <h1 className="font-display text-[28px] font-semibold head-balance">
+                    {overviewSearchMatches.length}{" "}
+                    {overviewSearchMatches.length === 1 ? "result" : "results"} for &ldquo;{searchQuery.trim()}&rdquo;
+                  </h1>
+                  <Button variant="ghost" size="sm" onClick={() => setSearchQuery("")}>
+                    Clear search
+                  </Button>
+                </div>
+                {overviewSearchMatches.length === 0 ? (
+                  <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-6 py-14 text-center">
+                    <p className="font-display text-[20px] font-semibold">Nothing in your vault matches</p>
+                    <p className="mx-auto mt-1.5 max-w-sm text-[14px] text-[var(--ink-secondary)]">
+                      Check the spelling, or add it from AniList.
+                    </p>
+                    <Button className="mt-5" onClick={openAdd}>
+                      <Plus className="h-4 w-4" />
+                      <span>Add title</span>
                     </Button>
                   </div>
-                  {overviewSearchMatches.length === 0 ? (
-                    <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-6 py-14 text-center">
-                      <p className="font-display text-[20px] font-semibold">Nothing in your vault matches</p>
-                      <p className="mx-auto mt-1.5 max-w-sm text-[14px] text-[var(--ink-secondary)]">
-                        Check the spelling, or add it from AniList.
-                      </p>
-                      <Button className="mt-5" onClick={openAdd}>
-                        <Plus className="h-4 w-4" />
-                        <span>Add title</span>
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className={POSTER_GRID}>
-                      {overviewSearchMatches.map((entry) => (
-                        <PosterCard
-                          key={entry.id}
-                          entry={entry}
-                          onOpenDetail={handleOpenDetail}
-                          onIncrement={handleIncrement}
-                          showStatusSubline
-                        />
-                      ))}
-                    </div>
-                  )}
-                </section>
-              ) : (
-                <>
-                  <ContinueHero
-                    heroEntry={heroEntry}
-                    onLog={handleIncrement}
-                    onOpenDetail={handleOpenDetail}
-                    onAdd={openAdd}
-                  />
+                ) : (
+                  <div className={POSTER_GRID}>
+                    {overviewSearchMatches.map((entry) => (
+                      <PosterCard
+                        key={entry.id}
+                        entry={entry}
+                        onOpenDetail={handleOpenDetail}
+                        onIncrement={handleIncrement}
+                        showStatusSubline
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : (
+              <div>
+                <ContinueHero
+                  heroEntry={heroEntry}
+                  candidates={spotlightCandidates}
+                  onSelectHero={(item) => setSpotlightEntryId(item.id)}
+                  onLog={handleIncrement}
+                  onOpenDetail={handleOpenDetail}
+                  onAdd={openAdd}
+                />
 
+                <div className="mx-auto max-w-[1360px] space-y-11 px-4 pt-8 sm:px-6 lg:px-10 lg:pt-10">
                   {entries.length > 0 && (
                     <LibraryPulse counts={counts} averageRating={averageRating} onSelect={handleSelectSection} />
                   )}
@@ -755,13 +887,18 @@ export function App() {
                       ))}
                     </Rail>
                   )}
-                </>
-              )
-            ) : (
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="mx-auto max-w-[1360px] px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
               <LibraryView
                 heading={VIEW_HEADERS[activeSection].title}
                 subheading={VIEW_HEADERS[activeSection].subtitle}
                 entries={filteredEntries}
+                activeSection={activeSection}
+                counts={counts}
+                onSelectSection={handleSelectSection}
                 formatFilter={formatFilter}
                 onChangeFormatFilter={setFormatFilter}
                 personalFilter={personalFilter}
@@ -779,21 +916,21 @@ export function App() {
                 onIncrement={handleIncrement}
                 onOpenAdd={openAdd}
               />
-            )}
-          </div>
-        </main>
+            </div>
+          )}
+        </div>
+      </main>
 
-        <footer className="mx-auto w-full max-w-[1320px] px-4 pb-24 text-[12.5px] text-[var(--ink-muted)] sm:px-6 lg:px-8 lg:pb-8">
-          <a
-            href="https://anilist.co"
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-[4px] transition-colors hover:text-[var(--ink-primary)]"
-          >
-            Artwork and metadata from AniList
-          </a>
-        </footer>
-      </div>
+      <footer className="mx-auto w-full max-w-[1360px] px-4 pb-24 text-[12.5px] text-[var(--ink-muted)] sm:px-6 lg:px-10 lg:pb-8">
+        <a
+          href="https://anilist.co"
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-[4px] transition-colors hover:text-[var(--ink-primary)]"
+        >
+          Artwork and metadata from AniList
+        </a>
+      </footer>
 
       <BottomNav
         active={activeSection}

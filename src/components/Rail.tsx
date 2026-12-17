@@ -75,7 +75,7 @@ export function Rail({ title, count, actionLabel, onAction, children }: RailProp
           ref={scroller}
           onScroll={measure}
           style={{ maskImage: mask, WebkitMaskImage: mask }}
-          className="scrollbar-none -mx-4 -my-4 flex snap-x snap-proximity gap-4 overflow-x-auto px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+          className="scrollbar-none -mx-4 -my-4 flex snap-x snap-proximity gap-4 overflow-x-auto px-4 py-4 sm:-mx-6 sm:px-6 lg:-mx-10 lg:px-10"
         >
           {children}
         </div>

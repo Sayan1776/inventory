@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ExternalLink, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { BookOpen, ExternalLink, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,10 +27,12 @@ import {
   formatRelativeDate,
   getProgressPercent,
   getProgressRatio,
+  getMangaReadUrl,
   getReleaseLabel,
   getShortStatusLabel,
   getStatusVar,
   getUnitNoun,
+  isReadableFormat,
   type LibraryEntry,
   type PersonalStatus,
 } from "@/types/library";
@@ -122,6 +124,7 @@ export function EntryDetailDrawer({
 
   const STATUS_ORDER: PersonalStatus[] = ["in_progress", "planned", "on_hold", "completed", "dropped"];
   const noun = getUnitNoun(entry.contentType);
+  const readable = isReadableFormat(entry.contentType);
   const fill =
     percent !== null
       ? Math.max(entry.currentProgress > 0 ? 0.03 : 0, ratio)
@@ -365,7 +368,15 @@ export function EntryDetailDrawer({
 
           {/* Actions */}
           <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {readable && (
+                <Button asChild data-testid="drawer-read-btn">
+                  <a href={getMangaReadUrl(entry.title)} target="_blank" rel="noreferrer">
+                    <BookOpen className="h-4 w-4" />
+                    <span>Read</span>
+                  </a>
+                </Button>
+              )}
               <Button variant="secondary" onClick={() => onEdit(entry)}>
                 <Pencil className="h-4 w-4" />
                 <span>Edit</span>

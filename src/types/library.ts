@@ -186,3 +186,11 @@ export function isAtMaxProgress(entry: LibraryEntry): boolean {
     entry.currentProgress >= entry.totalProgress
   );
 }
+
+export function isReadableFormat(type: ContentType): boolean {
+  return type === "manga" || type === "manhwa";
+}
+
+export function getMangaReadUrl(title: string): string {
+  return `https://mangadot.net/search?search=${encodeURIComponent(title.trim().toLowerCase())}`;
+}
