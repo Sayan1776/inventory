@@ -1,0 +1,431 @@
+/* AniVault design system: ink-blue canvas, cover-driven colour, Bricolage Grotesque + Geist */
+@import "tailwindcss" source("../src");
+
+:root {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Radius scale follows hierarchy: controls < cards < panels < hero */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 22px;
+  --r-hero: 28px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Dark theme (default) */
+  --bg-canvas: #0c0d13;
+  --bg-surface: #13151e;
+  --bg-elevated: #1a1d29;
+  --bg-interactive: #242837;
+  --bg-scrim: rgba(6, 7, 11, 0.78);
+  --bg-glass: rgba(12, 13, 19, 0.72);
+
+  --ink-primary: #eef0f7;
+  --ink-secondary: #a7acc2;
+  --ink-muted: #7e849c;
+
+  --border-subtle: rgba(238, 240, 247, 0.075);
+  --border-strong: rgba(238, 240, 247, 0.15);
+
+  /* Primary action is neutral; colour comes from the artwork */
+  --action: #eef0f7;
+  --action-fg: #0c0d13;
+  --action-hover: #ffffff;
+
+  /* Fallback accent when a title has no cover colour */
+  --accent-default: #9aa6ff;
+  --accent-fg: #0c0d13;
+  --accent-soft: rgba(154, 166, 255, 0.14);
+  --accent-danger: #f2777a;
+  --accent-danger-fg: #1a0b0c;
+  --accent-focus: #b9c1ff;
+
+  /* Status palette: one hue per shelf, used consistently everywhere */
+  --st-watching: #86b4ff;
+  --st-reading: #6fd6e6;
+  --st-completed: #6fd9a2;
+  --st-on_hold: #f2c56b;
+  --st-dropped: #f28b8b;
+  --st-planned: #b7a1ff;
+
+  --shadow-pop: 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border-subtle);
+
+  /* shadcn bridge */
+  --background: var(--bg-canvas);
+  --foreground: var(--ink-primary);
+  --card: var(--bg-surface);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--bg-elevated);
+  --popover-foreground: var(--ink-primary);
+  --primary: var(--action);
+  --primary-foreground: var(--action-fg);
+  --secondary: var(--bg-elevated);
+  --secondary-foreground: var(--ink-primary);
+  --muted: var(--bg-elevated);
+  --muted-foreground: var(--ink-secondary);
+  --accent: var(--bg-interactive);
+  --accent-foreground: var(--ink-primary);
+  --destructive: var(--accent-danger);
+  --destructive-foreground: var(--accent-danger-fg);
+  --border: var(--border-subtle);
+  --input: var(--border-strong);
+  --ring: var(--accent-focus);
+  --radius: var(--r-md);
+  color-scheme: dark;
+}
+
+html.light {
+  --bg-canvas: #f3f4f8;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eceef4;
+  --bg-interactive: #e1e4ee;
+  --bg-scrim: rgba(18, 20, 30, 0.54);
+  --bg-glass: rgba(243, 244, 248, 0.78);
+
+  --ink-primary: #12141d;
+  --ink-secondary: #4a5068;
+  --ink-muted: #666c85;
+
+  --border-subtle: rgba(18, 20, 29, 0.09);
+  --border-strong: rgba(18, 20, 29, 0.2);
+
+  --action: #12141d;
+  --action-fg: #ffffff;
+  --action-hover: #000000;
+
+  --accent-default: #4a58d6;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(74, 88, 214, 0.1);
+  --accent-danger: #c53b3f;
+  --accent-danger-fg: #ffffff;
+  --accent-focus: #4a58d6;
+
+  --st-watching: #2f62d6;
+  --st-reading: #0f7f93;
+  --st-completed: #17824f;
+  --st-on_hold: #a26b08;
+  --st-dropped: #c23f3f;
+  --st-planned: #6a4fd1;
+
+  --shadow-pop: 0 24px 60px -16px rgba(18, 20, 40, 0.28), 0 0 0 1px var(--border-subtle);
+  color-scheme: light;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  * {
+    border-color: var(--border-subtle);
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-focus);
+    outline-offset: 2px;
+  }
+
+  input:focus-visible,
+  textarea:focus-visible {
+    outline-offset: 0;
+  }
+}
+
+/* Type helpers */
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+.head-balance {
+  text-wrap: balance;
+}
+
+/* Cover-driven colour: --cover is set inline from the entry's accent */
+html.light .cover-tone {
+  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 78%, #1a1f33);
+}
+html:not(.light) .cover-tone {
+  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 76%, white);
+}
+
+.av-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--tone, var(--accent-default));
+  transform-origin: left center;
+  transition: transform 520ms var(--ease-out);
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Poster interactions: pre-rasterized glow shadow fades via opacity (GPU-composited) */
+.av-poster-glow {
+  box-shadow: 0 24px 42px -22px color-mix(in oklab, var(--cover, var(--accent-default)) 75%, transparent),
+    0 0 0 1px color-mix(in oklab, var(--tone, var(--accent-default)) 55%, transparent);
+  transition: opacity 240ms var(--ease-out);
+}
+.av-poster:hover .av-poster-glow,
+.av-poster:focus-within .av-poster-glow {
+  opacity: 1;
+}
+.av-poster-img {
+  transition: transform 520ms var(--ease-out);
+}
+.av-poster:hover .av-poster-img {
+  transform: scale(1.045);
+}
+
+/* Skeleton shimmer */
+@keyframes av-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+.av-skeleton {
+  background: linear-gradient(100deg, var(--bg-surface) 30%, var(--bg-elevated) 50%, var(--bg-surface) 70%);
+  background-size: 200% 100%;
+  animation: av-shimmer 1.6s linear infinite;
+}
+
+/* The one orchestrated moment: the Continue hero arrives */
+@keyframes av-hero-backdrop {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+}
+@keyframes av-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.av-hero-backdrop {
+  animation: av-hero-backdrop 850ms var(--ease-out) both;
+}
+.av-hero-backdrop-blur {
+  animation: av-fade 360ms var(--ease-out) both;
+}
+.av-rise {
+  animation: av-rise 640ms var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+}
+
+@keyframes av-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.av-screen-enter {
+  animation: av-fade 220ms ease-out both;
+}
+
+/* Toast */
+@keyframes av-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+.av-toast {
+  animation: av-toast-in 260ms var(--ease-spring) both;
+}
+
+/* Overlay, dialog, sheet, popover primitives */
+@keyframes av-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes av-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes av-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes av-dialog-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+}
+@keyframes av-sheet-right-in {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes av-sheet-right-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+@keyframes av-sheet-left-in {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes av-sheet-left-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+@keyframes av-popover-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+[data-state="open"].av-overlay-anim {
+  will-change: opacity;
+  animation: av-overlay-in 180ms ease-out both;
+}
+[data-state="closed"].av-overlay-anim {
+  will-change: opacity;
+  animation: av-overlay-out 150ms ease-in both;
+}
+[data-state="open"].av-dialog-anim {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation: av-dialog-in 220ms var(--ease-out) both;
+}
+[data-state="closed"].av-dialog-anim {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation: av-dialog-out 140ms ease-in both;
+}
+[data-state="open"].av-sheet-right-anim {
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: av-sheet-right-in 280ms var(--ease-out) both;
+}
+[data-state="closed"].av-sheet-right-anim {
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: av-sheet-right-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+[data-state="open"].av-sheet-left-anim {
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: av-sheet-left-in 260ms var(--ease-out) both;
+}
+[data-state="closed"].av-sheet-left-anim {
+  will-change: transform;
+  backface-visibility: hidden;
+  animation: av-sheet-left-out 170ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+[data-state="open"].av-popover-anim {
+  animation: av-popover-in 170ms var(--ease-out) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes av-tick {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.av-tick {
+  display: inline-block;
+  animation: av-tick 320ms var(--ease-out) both;
+}
