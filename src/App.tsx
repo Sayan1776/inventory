@@ -29,9 +29,8 @@ import {
   updateEntryApi,
 } from "@/lib/api";
 import {
-  CONTENT_TYPES,
+  buildProgressStepPatch,
   getProgressRatio,
-  getUnitNoun,
   type ContentType,
   type LibraryEntry,
   type NavSection,
@@ -309,7 +308,8 @@ export function App() {
       if (releaseFilter !== "all" && e.releaseStatus !== releaseFilter) return false;
 
       if (q) {
-        const hay = `${e.title} ${e.altTitle || ""} ${e.genre || ""}`.toLowerCase();
+        const seasonHay = (e.seasons || []).map((s) => s.label).join(" ");
+        const hay = `${e.title} ${e.altTitle || ""} ${e.genre || ""} ${seasonHay}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -337,7 +337,8 @@ export function App() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
     return entries.filter((e) => {
-      const hay = `${e.title} ${e.altTitle || ""} ${e.genre || ""}`.toLowerCase();
+      const seasonHay = (e.seasons || []).map((s) => s.label).join(" ");
+      const hay = `${e.title} ${e.altTitle || ""} ${e.genre || ""} ${seasonHay}`.toLowerCase();
       return hay.includes(q);
     });
   }, [entries, searchQuery]);
@@ -385,80 +386,53 @@ export function App() {
   );
 
   const handleIncrement = useCallback(
-    async (entry: LibraryEntry) => {
-      const nextProgress =
-        entry.totalProgress !== null && entry.totalProgress !== undefined
-          ? Math.min(entry.totalProgress, entry.currentProgress + 1)
-          : entry.currentProgress + 1;
-      if (nextProgress === entry.currentProgress) return;
+    async (entry: LibraryEntry, seasonId?: string) => {
+      const step = buildProgressStepPatch(entry, 1, seasonId);
+      if (!step) return;
 
-      let nextStatus = entry.personalStatus;
-      if (entry.personalStatus === "planned" || entry.personalStatus === "on_hold") {
-        nextStatus = "in_progress";
-      }
-      if (
-        entry.totalProgress &&
-        nextProgress >= entry.totalProgress &&
-        nextStatus === "in_progress"
-      ) {
-        nextStatus = "completed";
-      }
-
-      const previous = {
-        currentProgress: entry.currentProgress,
-        personalStatus: entry.personalStatus,
-      };
       const optimisticTime = new Date().toISOString();
       setEntries((prev) =>
         prev.map((item) =>
           item.id === entry.id
             ? {
                 ...item,
-                currentProgress: nextProgress,
-                personalStatus: nextStatus,
+                ...step.patch,
                 updatedAt: optimisticTime,
               }
             : item
         )
       );
 
-      const noun = getUnitNoun(entry.contentType);
       pushToast({
         title: entry.title,
-        detail:
-          nextStatus === "completed" && entry.personalStatus !== "completed"
-            ? `Finished. ${CONTENT_TYPES[entry.contentType].unitLabel} ${nextProgress} was the last one.`
-            : `${noun.charAt(0).toUpperCase()}${noun.slice(1)} ${nextProgress} logged`,
+        detail: step.toastDetail,
         actionLabel: "Undo",
         onAction: () => {
-          void handleUpdateEntry(entry.id, previous);
+          void handleUpdateEntry(entry.id, step.previous);
         },
       });
 
-      const res = await updateEntryApi(entry.id, {
-        currentProgress: nextProgress,
-        personalStatus: nextStatus,
-      });
+      const res = await updateEntryApi(entry.id, step.patch);
       setEntries(res.entries);
       setBackendConnected(res.backendConnected);
     },
     [handleUpdateEntry, pushToast]
   );
 
-  const handleDecrement = useCallback(async (entry: LibraryEntry) => {
-    const nextProgress = Math.max(0, entry.currentProgress - 1);
+  const handleDecrement = useCallback(async (entry: LibraryEntry, seasonId?: string) => {
+    const step = buildProgressStepPatch(entry, -1, seasonId);
+    if (!step) return;
+
     const optimisticTime = new Date().toISOString();
     setEntries((prev) =>
       prev.map((item) =>
         item.id === entry.id
-          ? { ...item, currentProgress: nextProgress, updatedAt: optimisticTime }
+          ? { ...item, ...step.patch, updatedAt: optimisticTime }
           : item
       )
     );
 
-    const res = await updateEntryApi(entry.id, {
-      currentProgress: nextProgress,
-    });
+    const res = await updateEntryApi(entry.id, step.patch);
     setEntries(res.entries);
     setBackendConnected(res.backendConnected);
   }, []);

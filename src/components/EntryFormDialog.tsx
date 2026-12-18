@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ExternalLink, Loader2, Search, Upload } from "lucide-react";
+import { Check, ExternalLink, Layers, Loader2, Search, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,14 +18,22 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { searchAniListMedia, type AniListSuggestion } from "@/lib/anilist";
+import {
+  fetchAniListSeasonChain,
+  searchAniListMedia,
+  type AniListSeasonCandidate,
+  type AniListSuggestion,
+} from "@/lib/anilist";
+import { cn } from "@/lib/utils";
 import {
   CONTENT_TYPES,
+  computeSeriesRollup,
   RELEASE_STATUS_META,
   type ContentType,
   type LibraryEntry,
   type PersonalStatus,
   type ReleaseStatus,
+  type SeasonEntry,
 } from "@/types/library";
 
 interface EntryFormDialogProps {
@@ -52,6 +60,13 @@ export function EntryFormDialog({
   const [aniLoading, setAniLoading] = useState(false);
   const [aniError, setAniError] = useState<string | null>(null);
 
+  const [chainLoading, setChainLoading] = useState(false);
+  const [chainCandidates, setChainCandidates] = useState<AniListSeasonCandidate[]>([]);
+  const [selectedChainIds, setSelectedChainIds] = useState<number[]>([]);
+  const [nestSeasons, setNestSeasons] = useState(true);
+  const [includeSideFormats, setIncludeSideFormats] = useState(false);
+  const chainReqRef = useRef(0);
+
   const [title, setTitle] = useState("");
   const [altTitle, setAltTitle] = useState("");
   const [contentType, setContentType] = useState<ContentType>("anime");
@@ -73,9 +88,15 @@ export function EntryFormDialog({
 
   useEffect(() => {
     if (!open) return;
+    chainReqRef.current += 1;
     setAniQuery("");
     setAniResults([]);
     setAniError(null);
+    setChainLoading(false);
+    setChainCandidates([]);
+    setSelectedChainIds([]);
+    setNestSeasons(true);
+    setIncludeSideFormats(false);
     setFormError(null);
 
     if (initialEntry) {
@@ -156,6 +177,9 @@ export function EntryFormDialog({
     setContentType(s.contentType);
     setReleaseStatus(s.releaseStatus);
     setTotalProgress(s.totalProgress !== null ? String(s.totalProgress) : "");
+    if (personalStatus === "completed" && s.totalProgress !== null && s.totalProgress > 0) {
+      setCurrentProgress(String(s.totalProgress));
+    }
     setGenre(s.genre || "");
     setCoverImage(s.coverImage || "");
     setBannerImage(s.bannerImage || "");
@@ -165,6 +189,88 @@ export function EntryFormDialog({
     setAniResults([]);
     setAniQuery("");
     setFormError(null);
+    setChainCandidates([]);
+    setSelectedChainIds([]);
+
+    const reqId = ++chainReqRef.current;
+    setChainLoading(true);
+    void fetchAniListSeasonChain(s.anilistId)
+      .then((chain) => {
+        if (chainReqRef.current !== reqId) return;
+        if (chain.seasons.length > 1) {
+          setChainCandidates(chain.seasons);
+          const mainIds = chain.seasons.filter((c) => c.isMainFormat).map((c) => c.anilistId);
+          const directIds = chain.seasons.filter((c) => c.isDirectChain).map((c) => c.anilistId);
+          const defaultIds =
+            mainIds.length >= 2
+              ? mainIds
+              : directIds.length >= 2
+                ? directIds
+                : chain.seasons.map((c) => c.anilistId);
+          setSelectedChainIds(defaultIds);
+          setNestSeasons(true);
+          setIncludeSideFormats(defaultIds.length === chain.seasons.length);
+          const first = chain.seasons.find((c) => c.anilistId === defaultIds[0]) || chain.seasons[0];
+          setTitle(chain.seriesTitle);
+          if (first.altTitle) setAltTitle(first.altTitle);
+          if (first.coverImage) setCoverImage(first.coverImage);
+          if (first.bannerImage) setBannerImage(first.bannerImage);
+          if (first.accentColor) setAccentColor(first.accentColor);
+          if (first.genre) setGenre(first.genre);
+          setAnilistId(first.anilistId);
+          setAnilistUrl(first.anilistUrl);
+          setReleaseStatus(chain.seasons[chain.seasons.length - 1].releaseStatus);
+        }
+      })
+      .catch(() => {
+        // Silently keep single-entry flow if relation lookup fails
+      })
+      .finally(() => {
+        if (chainReqRef.current === reqId) setChainLoading(false);
+      });
+  };
+
+  const toggleChainSeason = (id: number) => {
+    setSelectedChainIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleIncludeSideFormats = (include: boolean) => {
+    setIncludeSideFormats(include);
+    if (include) {
+      setSelectedChainIds(chainCandidates.map((c) => c.anilistId));
+    } else {
+      const mainIds = chainCandidates.filter((c) => c.isMainFormat).map((c) => c.anilistId);
+      const directIds = chainCandidates.filter((c) => c.isDirectChain).map((c) => c.anilistId);
+      setSelectedChainIds(
+        mainIds.length >= 2
+          ? mainIds
+          : directIds.length >= 2
+            ? directIds
+            : chainCandidates.map((c) => c.anilistId)
+      );
+    }
+  };
+
+  const handleShelfSelect = (nextStatus: PersonalStatus) => {
+    setPersonalStatus(nextStatus);
+    if (nextStatus === "completed") {
+      const tot = Number.parseInt(totalProgress, 10);
+      if (!Number.isNaN(tot) && tot > 0) {
+        setCurrentProgress(String(tot));
+      }
+    }
+  };
+
+  const handleTotalChange = (nextTotal: string) => {
+    setTotalProgress(nextTotal);
+    if (personalStatus === "completed") {
+      const tot = Number.parseInt(nextTotal, 10);
+      if (!Number.isNaN(tot) && tot > 0) {
+        setCurrentProgress(String(tot));
+      }
+    }
   };
 
   const handleTypeChange = (nextType: ContentType) => {
@@ -196,15 +302,76 @@ export function EntryFormDialog({
       return;
     }
 
+    const editingNested = Boolean(initialEntry?.seasons && initialEntry.seasons.length > 0);
+    const creatingNested = !isEditing && nestSeasons && chainCandidates.length > 1 && selectedChainIds.length > 1;
+
+    if (creatingNested) {
+      const chosen = chainCandidates.filter((c) => selectedChainIds.includes(c.anilistId));
+      const seasons: SeasonEntry[] = chosen.map((c, idx) => {
+        const seasonStatus: PersonalStatus =
+          personalStatus === "in_progress"
+            ? idx === 0
+              ? "in_progress"
+              : "planned"
+            : personalStatus;
+        const seasonProgress =
+          seasonStatus === "completed" && c.totalProgress ? c.totalProgress : 0;
+        return {
+          id: `season-${c.anilistId}`,
+          label: c.suggestedLabel,
+          anilistId: c.anilistId,
+          anilistUrl: c.anilistUrl,
+          format: c.format,
+          seasonYear: c.seasonYear,
+          coverImage: c.coverImage || undefined,
+          releaseStatus: c.releaseStatus,
+          personalStatus: seasonStatus,
+          currentProgress: seasonProgress,
+          totalProgress: c.totalProgress,
+        };
+      });
+
+      const rollup = computeSeriesRollup(seasons);
+      const rat = rating.trim() === "" ? null : Number.parseInt(rating, 10);
+      if (rat !== null && (Number.isNaN(rat) || rat < 1 || rat > 10)) {
+        setFormError("Rating must be between 1 and 10.");
+        return;
+      }
+
+      setSaving(true);
+      try {
+        await onSave({
+          title: cleanTitle,
+          altTitle: altTitle.trim() || undefined,
+          contentType,
+          releaseStatus,
+          ...rollup,
+          rating: rat,
+          genre: genre.trim() || undefined,
+          coverImage: coverImage.trim() || undefined,
+          bannerImage: bannerImage.trim() || undefined,
+          accentColor: accentColor.trim() || undefined,
+          anilistId,
+          anilistUrl,
+          notes: notes.trim() || undefined,
+          isSample: false,
+        });
+        onOpenChange(false);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     const cur = Number.parseInt(currentProgress || "0", 10);
-    if (Number.isNaN(cur) || cur < 0) {
+    if (!editingNested && (Number.isNaN(cur) || cur < 0)) {
       setFormError("Current progress must be 0 or higher.");
       return;
     }
 
     const tot =
       totalProgress.trim() === "" ? null : Number.parseInt(totalProgress, 10);
-    if (tot !== null && (Number.isNaN(tot) || tot < 1)) {
+    if (!editingNested && tot !== null && (Number.isNaN(tot) || tot < 1)) {
       setFormError("Total count must be a positive number or left blank.");
       return;
     }
@@ -215,6 +382,13 @@ export function EntryFormDialog({
       return;
     }
 
+    const clampedCur = tot !== null ? Math.min(cur, tot) : cur;
+    const resolvedStatus: PersonalStatus = editingNested && initialEntry
+      ? initialEntry.personalStatus
+      : tot !== null && clampedCur >= tot && personalStatus === "in_progress"
+        ? "completed"
+        : personalStatus;
+
     setSaving(true);
     try {
       await onSave({
@@ -222,10 +396,16 @@ export function EntryFormDialog({
         title: cleanTitle,
         altTitle: altTitle.trim() || undefined,
         contentType,
-        personalStatus,
+        personalStatus: resolvedStatus,
         releaseStatus,
-        currentProgress: tot !== null ? Math.min(cur, tot) : cur,
-        totalProgress: tot,
+        currentProgress:
+          editingNested && initialEntry
+            ? initialEntry.currentProgress
+            : clampedCur,
+        totalProgress:
+          editingNested && initialEntry ? initialEntry.totalProgress : tot,
+        seasons: initialEntry?.seasons,
+        activeSeasonId: initialEntry?.activeSeasonId,
         rating: rat,
         genre: genre.trim() || undefined,
         coverImage: coverImage.trim() || undefined,
@@ -346,6 +526,92 @@ export function EntryFormDialog({
                 ))}
               </div>
             )}
+
+            {chainLoading && (
+              <div className="flex items-center gap-2 pt-1 text-[13px] text-[var(--ink-secondary)]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>Checking AniList for connected seasons…</span>
+              </div>
+            )}
+
+            {chainCandidates.length > 1 && (
+              <div className="space-y-3 rounded-[var(--r-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setNestSeasons((prev) => !prev)}
+                    className="flex cursor-pointer items-center gap-2.5 text-left text-[13.5px] font-semibold text-[var(--ink-primary)]"
+                  >
+                    <span
+                      className={cn(
+                        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+                        nestSeasons
+                          ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-fg)]"
+                          : "border-[var(--border-strong)] bg-transparent"
+                      )}
+                    >
+                      {nestSeasons && <Check className="h-3 w-3" strokeWidth={3} />}
+                    </span>
+                    <Layers className="h-4 w-4 text-[var(--accent-default)]" />
+                    <span>Nest {chainCandidates.length} connected releases under one title</span>
+                  </button>
+                </div>
+
+                {nestSeasons && (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[var(--ink-secondary)]">
+                      <span>
+                        {selectedChainIds.length} of {chainCandidates.length} selected as nested seasons
+                      </span>
+                      {chainCandidates.some((c) => !c.isMainFormat) && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleIncludeSideFormats(!includeSideFormats)}
+                          className="cursor-pointer rounded-[6px] px-2 py-0.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]"
+                        >
+                          {includeSideFormats ? "Main seasons only" : "Include movies, OVAs & related"}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-48 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
+                      {chainCandidates.map((c) => {
+                        const checked = selectedChainIds.includes(c.anilistId);
+                        return (
+                          <button
+                            key={c.anilistId}
+                            type="button"
+                            onClick={() => toggleChainSeason(c.anilistId)}
+                            className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                          >
+                            <span
+                              className={cn(
+                                "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border",
+                                checked
+                                  ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-fg)]"
+                                  : "border-[var(--border-strong)] bg-transparent"
+                              )}
+                            >
+                              {checked && <Check className="h-3 w-3" strokeWidth={3} />}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                                {c.suggestedLabel}
+                              </div>
+                              <div className="truncate text-[12px] text-[var(--ink-muted)]">
+                                {c.format || CONTENT_TYPES[c.contentType].label}
+                                {c.seasonYear ? ` · ${c.seasonYear}` : ""}
+                                {c.totalProgress ? ` · ${c.totalProgress} ${CONTENT_TYPES[c.contentType].unitLabel}` : ""}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -413,7 +679,7 @@ export function EntryFormDialog({
               </label>
               <Select
                 value={personalStatus}
-                onValueChange={(v) => setPersonalStatus(v as PersonalStatus)}
+                onValueChange={(v) => handleShelfSelect(v as PersonalStatus)}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -456,36 +722,47 @@ export function EntryFormDialog({
               <div className="mt-2 h-px bg-[var(--border-subtle)]" />
             </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="entry-current" className="text-[13px] font-medium text-[var(--ink-secondary)]">
-                {contentType === "anime"
-                  ? "Last episode watched"
-                  : "Last chapter read"}
-              </label>
-              <Input
-                id="entry-current"
-                type="number"
-                min={0}
-                value={currentProgress}
-                onChange={(e) => setCurrentProgress(e.target.value)}
-              />
-            </div>
+            {Boolean(initialEntry?.seasons && initialEntry.seasons.length > 0) ||
+            (!isEditing && nestSeasons && chainCandidates.length > 1 && selectedChainIds.length > 1) ? (
+              <div className="sm:col-span-2 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-4 py-3 text-[13px] text-[var(--ink-secondary)]">
+                {isEditing
+                  ? `Progress is tracked per season (${initialEntry?.seasons?.length} seasons). Open the detail panel to update individual seasons.`
+                  : `Importing ${selectedChainIds.length} nested seasons under "${title || "this series"}". You can adjust each season's episodes and shelf inside the detail panel.`}
+              </div>
+            ) : (
+              <>
+                <div className="space-y-1.5">
+                  <label htmlFor="entry-current" className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                    {contentType === "anime"
+                      ? "Last episode watched"
+                      : "Last chapter read"}
+                  </label>
+                  <Input
+                    id="entry-current"
+                    type="number"
+                    min={0}
+                    value={currentProgress}
+                    onChange={(e) => setCurrentProgress(e.target.value)}
+                  />
+                </div>
 
-            <div className="space-y-1.5">
-              <label htmlFor="entry-total" className="text-[13px] font-medium text-[var(--ink-secondary)]">
-                {contentType === "anime"
-                  ? "Total episodes (optional)"
-                  : "Total chapters (optional)"}
-              </label>
-              <Input
-                id="entry-total"
-                type="number"
-                min={1}
-                value={totalProgress}
-                onChange={(e) => setTotalProgress(e.target.value)}
-                placeholder="Unknown"
-              />
-            </div>
+                <div className="space-y-1.5">
+                  <label htmlFor="entry-total" className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                    {contentType === "anime"
+                      ? "Total episodes (optional)"
+                      : "Total chapters (optional)"}
+                  </label>
+                  <Input
+                    id="entry-total"
+                    type="number"
+                    min={1}
+                    value={totalProgress}
+                    onChange={(e) => handleTotalChange(e.target.value)}
+                    placeholder="Unknown"
+                  />
+                </div>
+              </>
+            )}
 
             <div className="space-y-1.5">
               <label htmlFor="entry-rating" className="text-[13px] font-medium text-[var(--ink-secondary)]">

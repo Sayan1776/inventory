@@ -6,11 +6,9 @@ import { coverVars } from "@/lib/colors";
 import { cn, prefetchImage } from "@/lib/utils";
 import {
   CONTENT_TYPES,
-  getProgressPercent,
-  getProgressRatio,
+  getDisplayProgress,
   getReleaseLabel,
   getUnitNoun,
-  isAtMaxProgress,
   type ContentType,
   type LibraryEntry,
 } from "@/types/library";
@@ -89,9 +87,15 @@ export function ContinueHero({
   const entry = heroEntry;
   const meta = CONTENT_TYPES[entry.contentType];
   const TypeIcon = TYPE_ICON[entry.contentType];
-  const percent = getProgressPercent(entry);
-  const ratio = getProgressRatio(entry);
-  const atMax = isAtMaxProgress(entry);
+  const display = getDisplayProgress(entry);
+  const seasonCount = entry.seasons?.length ?? 0;
+  const ratio =
+    display.total && display.total > 0
+      ? Math.min(1, Math.max(0, display.current / display.total))
+      : 0;
+  const percent =
+    display.total && display.total > 0 ? Math.round(ratio * 100) : null;
+  const atMax = display.atMax;
   const backdrop = entry.bannerImage || entry.coverImage;
   const hasBanner = Boolean(entry.bannerImage);
   const coverOk = entry.coverImage && failedCover !== entry.coverImage;
@@ -101,7 +105,7 @@ export function ContinueHero({
     .filter(Boolean)
     .slice(0, 3);
   const noun = getUnitNoun(entry.contentType);
-  const total = entry.totalProgress;
+  const total = display.total;
   const switcherEntries = candidates.slice(0, 5);
 
   return (
@@ -175,7 +179,10 @@ export function ContinueHero({
                     aria-hidden="true"
                     className="h-2 w-2 rounded-full bg-[var(--tone)]"
                   />
-                  <span>{heroLabel(entry)}</span>
+                  <span>
+                    {heroLabel(entry)}
+                    {seasonCount > 1 && display.seasonLabel ? ` · ${display.seasonLabel}` : ""}
+                  </span>
                 </div>
 
                 <h1
@@ -220,14 +227,20 @@ export function ContinueHero({
                 <div className="flex items-end justify-between gap-4">
                   <div className="min-w-0 text-[14px] text-[var(--ink-secondary)]">
                     <span
-                      key={entry.currentProgress}
+                      key={`${entry.id}-${display.current}`}
                       className="av-tick num font-display mr-1.5 text-[34px] font-semibold leading-none text-[var(--ink-primary)]"
                     >
-                      {entry.currentProgress}
+                      {display.current}
                     </span>
                     {total
                       ? `of ${total} ${noun}s`
-                      : `${noun}${entry.currentProgress === 1 ? "" : "s"} logged`}
+                      : `${noun}${display.current === 1 ? "" : "s"} logged`}
+                    {seasonCount > 1 && (
+                      <span className="num ml-2 text-[12.5px] text-[var(--ink-muted)]">
+                        ({entry.currentProgress}
+                        {entry.totalProgress ? `/${entry.totalProgress}` : ""} total)
+                      </span>
+                    )}
                   </div>
                   {percent !== null && (
                     <span className="num text-[14px] font-medium text-[var(--ink-secondary)]">
@@ -241,8 +254,8 @@ export function ContinueHero({
                     style={{
                       transform: `scaleX(${
                         percent !== null
-                          ? Math.max(entry.currentProgress > 0 ? 0.03 : 0, ratio)
-                          : entry.currentProgress > 0
+                          ? Math.max(display.current > 0 ? 0.03 : 0, ratio)
+                          : display.current > 0
                             ? 0.4
                             : 0
                       })`,
@@ -271,7 +284,8 @@ export function ContinueHero({
                   >
                     <Plus className="h-4 w-4" strokeWidth={2.5} />
                     <span>
-                      Mark {meta.unitLabel} {entry.currentProgress + 1}{" "}
+                      Mark {seasonCount > 1 && display.seasonIndex ? `${entry.contentType === "anime" ? "S" : "P"}${display.seasonIndex} · ` : ""}
+                      {meta.unitLabel} {display.current + 1}{" "}
                       {entry.contentType === "anime" ? "watched" : "read"}
                     </span>
                   </Button>

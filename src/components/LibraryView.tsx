@@ -14,11 +14,9 @@ import { cn, prefetchImage } from "@/lib/utils";
 import {
   CONTENT_TYPES,
   formatRelativeDate,
-  getProgressPercent,
-  getProgressRatio,
+  getDisplayProgress,
   getShortStatusLabel,
   getStatusVar,
-  isAtMaxProgress,
   getReleaseLabel,
   PERSONAL_STATUS_META,
   RELEASE_STATUS_META,
@@ -367,13 +365,19 @@ export function LibraryView({
         <div key="list" className="av-screen-enter space-y-2">
           {entries.map((entry) => {
             const meta = CONTENT_TYPES[entry.contentType];
-            const ratio = getProgressRatio(entry);
-            const percent = getProgressPercent(entry);
-            const atMax = isAtMaxProgress(entry);
+            const display = getDisplayProgress(entry);
+            const seasonCount = entry.seasons?.length ?? 0;
+            const ratio =
+              display.total && display.total > 0
+                ? Math.min(1, Math.max(0, display.current / display.total))
+                : 0;
+            const percent =
+              display.total && display.total > 0 ? Math.round(ratio * 100) : null;
+            const atMax = display.atMax;
             const fill =
               percent !== null
-                ? Math.max(entry.currentProgress > 0 ? 0.04 : 0, ratio)
-                : entry.currentProgress > 0
+                ? Math.max(display.current > 0 ? 0.04 : 0, ratio)
+                : display.current > 0
                   ? 0.4
                   : 0;
 
@@ -404,7 +408,12 @@ export function LibraryView({
                       {entry.title}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--ink-secondary)]">
-                      <span>{meta.label}</span>
+                      <span>
+                        {meta.label}
+                        {seasonCount > 1
+                          ? ` · ${seasonCount} ${entry.contentType === "anime" ? "seasons" : "parts"}`
+                          : ""}
+                      </span>
                       <span className="inline-flex items-center gap-1.5">
                         <span
                           aria-hidden="true"
@@ -428,8 +437,11 @@ export function LibraryView({
                   <div className="w-36 space-y-1.5">
                     <div className="num flex items-center justify-between text-[13px]">
                       <span className="font-medium text-[var(--ink-primary)]">
-                        {meta.unitLabel} {entry.currentProgress}
-                        {entry.totalProgress ? `/${entry.totalProgress}` : ""}
+                        {seasonCount > 1 && display.seasonIndex
+                          ? `${entry.contentType === "anime" ? "S" : "P"}${display.seasonIndex} · `
+                          : ""}
+                        {meta.unitLabel} {display.current}
+                        {display.total ? `/${display.total}` : ""}
                       </span>
                       {entry.rating ? (
                         <span className="text-[var(--ink-secondary)]">{entry.rating}/10</span>

@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { BookOpen, ExternalLink, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { BookOpen, ExternalLink, Layers, Loader2, Minus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,21 +20,31 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  deriveSeasonLabel,
+  fetchAniListSeasonChain,
+  searchAniListMedia,
+  type AniListSeasonCandidate,
+  type AniListSuggestion,
+} from "@/lib/anilist";
 import { coverVars } from "@/lib/colors";
 import { cn } from "@/lib/utils";
 import {
+  computeSeriesRollup,
   CONTENT_TYPES,
   formatRelativeDate,
+  getActiveSeason,
   getProgressPercent,
-  getProgressRatio,
   getMangaReadUrl,
   getReleaseLabel,
   getShortStatusLabel,
   getStatusVar,
   getUnitNoun,
+  hasSeasons,
   isReadableFormat,
   type LibraryEntry,
   type PersonalStatus,
+  type SeasonEntry,
 } from "@/types/library";
 
 interface EntryDetailDrawerProps {
@@ -42,8 +52,8 @@ interface EntryDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdateEntry: (id: string, patch: Partial<LibraryEntry>) => Promise<void>;
-  onIncrement: (entry: LibraryEntry) => Promise<void>;
-  onDecrement: (entry: LibraryEntry) => Promise<void>;
+  onIncrement: (entry: LibraryEntry, seasonId?: string) => Promise<void>;
+  onDecrement: (entry: LibraryEntry, seasonId?: string) => Promise<void>;
   onEdit: (entry: LibraryEntry) => void;
   onDelete: (id: string) => Promise<void>;
 }
@@ -70,38 +80,110 @@ export function EntryDetailDrawer({
   const [draftNotes, setDraftNotes] = useState("");
   const [hoverRating, setHoverRating] = useState<number | null>(null);
 
+  const [addSeasonOpen, setAddSeasonOpen] = useState(false);
+  const [newSeasonLabel, setNewSeasonLabel] = useState("");
+  const [newSeasonTotal, setNewSeasonTotal] = useState("");
+  const [sequelLoading, setSequelLoading] = useState(false);
+  const [sequelSuggestions, setSequelSuggestions] = useState<AniListSeasonCandidate[]>([]);
+  const [sequelError, setSequelError] = useState<string | null>(null);
+  const [seasonAniQuery, setSeasonAniQuery] = useState("");
+  const [seasonAniResults, setSeasonAniResults] = useState<AniListSuggestion[]>([]);
+  const [seasonAniLoading, setSeasonAniLoading] = useState(false);
+
   if (propEntry && propEntry !== syncedEntry) {
     setSyncedEntry(propEntry);
-    setDraftProgress(String(propEntry.currentProgress));
+    const activeS = getActiveSeason(propEntry);
+    setDraftProgress(String(activeS ? activeS.currentProgress : propEntry.currentProgress));
     setDraftNotes(propEntry.notes || "");
     if (propEntry.id !== syncedEntry?.id) {
       setHoverRating(null);
       setConfirmDelete(false);
+      setAddSeasonOpen(false);
+      setNewSeasonLabel("");
+      setNewSeasonTotal("");
+      setSequelSuggestions([]);
+      setSequelError(null);
+      setSeasonAniQuery("");
+      setSeasonAniResults([]);
     }
   }
+
+  useEffect(() => {
+    if (!addSeasonOpen || seasonAniQuery.trim().length < 2 || !propEntry) {
+      setSeasonAniResults([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSeasonAniLoading(true);
+      try {
+        const res = await searchAniListMedia(seasonAniQuery, propEntry.contentType);
+        setSeasonAniResults(res);
+      } catch {
+        setSeasonAniResults([]);
+      } finally {
+        setSeasonAniLoading(false);
+      }
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [addSeasonOpen, seasonAniQuery, propEntry]);
 
   if (!entry) return null;
 
   const meta = CONTENT_TYPES[entry.contentType];
-  const percent = getProgressPercent(entry);
-  const ratio = getProgressRatio(entry);
+  const nested = hasSeasons(entry);
+  const activeSeason = getActiveSeason(entry);
+  const displayProgress = activeSeason ? activeSeason.currentProgress : entry.currentProgress;
+  const displayTotal = activeSeason ? activeSeason.totalProgress : entry.totalProgress;
+  const displayStatus = activeSeason ? activeSeason.personalStatus : entry.personalStatus;
+
+  const percent =
+    displayTotal && displayTotal > 0
+      ? Math.round(Math.min(1, Math.max(0, displayProgress / displayTotal)) * 100)
+      : null;
+  const ratio =
+    displayTotal && displayTotal > 0
+      ? Math.min(1, Math.max(0, displayProgress / displayTotal))
+      : 0;
+  const seriesPercent = getProgressPercent(entry);
+
   const backdropUrl = entry.bannerImage || entry.coverImage;
   const isAtMax =
-    entry.totalProgress !== null &&
-    entry.totalProgress !== undefined &&
-    entry.currentProgress >= entry.totalProgress;
+    displayTotal !== null &&
+    displayTotal !== undefined &&
+    displayProgress >= displayTotal;
 
   const commitProgressInput = async () => {
     const parsed = Number.parseInt(draftProgress, 10);
     if (Number.isNaN(parsed) || parsed < 0) {
-      setDraftProgress(String(entry.currentProgress));
+      setDraftProgress(String(displayProgress));
       return;
     }
     const clamped =
-      entry.totalProgress !== null && entry.totalProgress !== undefined
-        ? Math.min(parsed, entry.totalProgress)
+      displayTotal !== null && displayTotal !== undefined
+        ? Math.min(parsed, displayTotal)
         : parsed;
-    if (clamped !== entry.currentProgress) {
+
+    if (clamped === displayProgress) return;
+
+    if (nested && entry.seasons && activeSeason) {
+      let nextSeasonStatus = activeSeason.personalStatus;
+      if (clamped > activeSeason.currentProgress && (nextSeasonStatus === "planned" || nextSeasonStatus === "on_hold")) {
+        nextSeasonStatus = "in_progress";
+      }
+      if (
+        activeSeason.totalProgress &&
+        clamped >= activeSeason.totalProgress &&
+        nextSeasonStatus === "in_progress"
+      ) {
+        nextSeasonStatus = "completed";
+      }
+      const nextSeasons = entry.seasons.map((s) =>
+        s.id === activeSeason.id
+          ? { ...s, currentProgress: clamped, personalStatus: nextSeasonStatus }
+          : s
+      );
+      await onUpdateEntry(entry.id, computeSeriesRollup(nextSeasons, activeSeason.id));
+    } else {
       const autoComplete =
         entry.totalProgress &&
         clamped >= entry.totalProgress &&
@@ -112,6 +194,166 @@ export function EntryDetailDrawer({
         currentProgress: clamped,
         ...autoComplete,
       });
+    }
+  };
+
+  const handleShelfChange = async (status: PersonalStatus) => {
+    if (nested && entry.seasons && activeSeason) {
+      if (activeSeason.personalStatus === status) return;
+      const nextProgress =
+        status === "completed" && activeSeason.totalProgress && activeSeason.totalProgress > 0
+          ? activeSeason.totalProgress
+          : activeSeason.currentProgress;
+      if (nextProgress !== activeSeason.currentProgress) {
+        setDraftProgress(String(nextProgress));
+      }
+      const nextSeasons = entry.seasons.map((s) =>
+        s.id === activeSeason.id
+          ? { ...s, personalStatus: status, currentProgress: nextProgress }
+          : s
+      );
+      await onUpdateEntry(entry.id, computeSeriesRollup(nextSeasons, activeSeason.id));
+    } else if (entry.personalStatus !== status) {
+      const nextProgress =
+        status === "completed" && entry.totalProgress && entry.totalProgress > 0
+          ? entry.totalProgress
+          : entry.currentProgress;
+      if (nextProgress !== entry.currentProgress) {
+        setDraftProgress(String(nextProgress));
+      }
+      await onUpdateEntry(entry.id, {
+        personalStatus: status,
+        ...(nextProgress !== entry.currentProgress ? { currentProgress: nextProgress } : {}),
+      });
+    }
+  };
+
+  const ensureBaseSeasonList = (): SeasonEntry[] => {
+    if (entry.seasons && entry.seasons.length > 0) return entry.seasons;
+    return [
+      {
+        id: entry.anilistId ? `season-${entry.anilistId}` : `season-${entry.id}-1`,
+        label: entry.contentType === "anime" ? "Season 1" : "Part 1",
+        anilistId: entry.anilistId,
+        anilistUrl: entry.anilistUrl,
+        coverImage: entry.coverImage,
+        releaseStatus: entry.releaseStatus,
+        personalStatus: entry.personalStatus,
+        currentProgress: entry.currentProgress,
+        totalProgress: entry.totalProgress ?? null,
+      },
+    ];
+  };
+
+  const handleAddManualSeason = async () => {
+    const cleanLabel = newSeasonLabel.trim();
+    if (!cleanLabel) return;
+    const tot = newSeasonTotal.trim() === "" ? null : Number.parseInt(newSeasonTotal, 10);
+    const validTotal = tot !== null && !Number.isNaN(tot) && tot > 0 ? tot : null;
+    const base = ensureBaseSeasonList();
+    const nextSeason: SeasonEntry = {
+      id: `season-${Date.now().toString(36)}`,
+      label: cleanLabel,
+      releaseStatus: entry.releaseStatus,
+      personalStatus: "planned",
+      currentProgress: 0,
+      totalProgress: validTotal,
+    };
+    const nextSeasons = [...base, nextSeason];
+    await onUpdateEntry(entry.id, computeSeriesRollup(nextSeasons, nextSeason.id));
+    setNewSeasonLabel("");
+    setNewSeasonTotal("");
+    setAddSeasonOpen(false);
+  };
+
+  const handleFindSequels = async () => {
+    if (!entry.anilistId) return;
+    setSequelLoading(true);
+    setSequelError(null);
+    try {
+      const chain = await fetchAniListSeasonChain(entry.anilistId);
+      const existingIds = new Set(
+        (entry.seasons || []).map((s) => s.anilistId).filter((id): id is number => Boolean(id))
+      );
+      if (entry.anilistId) existingIds.add(entry.anilistId);
+      const missing = chain.seasons.filter((c) => !existingIds.has(c.anilistId));
+      setSequelSuggestions(missing);
+      if (missing.length === 0) {
+        setSequelError("All connected AniList seasons are already in this series.");
+      }
+    } catch (err) {
+      setSequelError(err instanceof Error ? err.message : "Could not reach AniList.");
+    } finally {
+      setSequelLoading(false);
+    }
+  };
+
+  const handleAttachAniListSeason = async (candidate: AniListSeasonCandidate) => {
+    const base = ensureBaseSeasonList();
+    const nextSeason: SeasonEntry = {
+      id: `season-${candidate.anilistId}`,
+      label: candidate.suggestedLabel,
+      anilistId: candidate.anilistId,
+      anilistUrl: candidate.anilistUrl,
+      format: candidate.format,
+      seasonYear: candidate.seasonYear,
+      coverImage: candidate.coverImage || undefined,
+      releaseStatus: candidate.releaseStatus,
+      personalStatus: "planned",
+      currentProgress: 0,
+      totalProgress: candidate.totalProgress,
+    };
+    const nextSeasons = [...base, nextSeason];
+    await onUpdateEntry(entry.id, computeSeriesRollup(nextSeasons, nextSeason.id));
+    setSequelSuggestions((prev) => prev.filter((item) => item.anilistId !== candidate.anilistId));
+  };
+
+  const handleAttachSuggestionAsSeason = async (s: AniListSuggestion) => {
+    const base = ensureBaseSeasonList();
+    const label = deriveSeasonLabel(s.title, entry.title, base.length, entry.contentType);
+    const nextSeason: SeasonEntry = {
+      id: `season-${s.anilistId}`,
+      label,
+      anilistId: s.anilistId,
+      anilistUrl: s.anilistUrl,
+      format: s.format,
+      seasonYear: s.seasonYear,
+      coverImage: s.coverImage || undefined,
+      releaseStatus: s.releaseStatus,
+      personalStatus: "planned",
+      currentProgress: 0,
+      totalProgress: s.totalProgress,
+    };
+    const nextSeasons = [...base, nextSeason];
+    await onUpdateEntry(entry.id, computeSeriesRollup(nextSeasons, nextSeason.id));
+    setSeasonAniQuery("");
+    setSeasonAniResults([]);
+    setSequelSuggestions((prev) => prev.filter((item) => item.anilistId !== s.anilistId));
+  };
+
+  const handleToggleAddSeason = () => {
+    const nextOpen = !addSeasonOpen;
+    setAddSeasonOpen(nextOpen);
+    if (nextOpen && entry.anilistId && sequelSuggestions.length === 0 && !sequelLoading) {
+      void handleFindSequels();
+    }
+  };
+
+  const handleRemoveSeason = async (seasonId: string) => {
+    if (!entry.seasons) return;
+    const remaining = entry.seasons.filter((s) => s.id !== seasonId);
+    if (remaining.length <= 1) {
+      const sole = remaining[0];
+      await onUpdateEntry(entry.id, {
+        seasons: undefined,
+        activeSeasonId: undefined,
+        currentProgress: sole ? sole.currentProgress : 0,
+        totalProgress: sole ? sole.totalProgress : null,
+        personalStatus: sole ? sole.personalStatus : entry.personalStatus,
+      });
+    } else {
+      const nextPreferred = activeSeason?.id === seasonId ? undefined : activeSeason?.id;
+      await onUpdateEntry(entry.id, computeSeriesRollup(remaining, nextPreferred));
     }
   };
 
@@ -127,8 +369,8 @@ export function EntryDetailDrawer({
   const readable = isReadableFormat(entry.contentType);
   const fill =
     percent !== null
-      ? Math.max(entry.currentProgress > 0 ? 0.03 : 0, ratio)
-      : entry.currentProgress > 0
+      ? Math.max(displayProgress > 0 ? 0.03 : 0, ratio)
+      : displayProgress > 0
         ? 0.4
         : 0;
   const shownRating = hoverRating ?? entry.rating ?? 0;
@@ -192,14 +434,28 @@ export function EntryDetailDrawer({
           <div className="space-y-7 px-6 pb-6 pt-2">
             {/* Progress */}
             <div className="space-y-4 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-5">
+              {nested && activeSeason && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-[var(--ink-secondary)]">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+                    <Layers className="h-3.5 w-3.5 text-[var(--tone)]" />
+                    {activeSeason.label}
+                  </span>
+                  <span className="num text-[var(--ink-muted)]">
+                    {entry.currentProgress}
+                    {entry.totalProgress ? ` / ${entry.totalProgress}` : ""} total
+                    {seriesPercent !== null ? ` (${seriesPercent}%)` : ""}
+                  </span>
+                </div>
+              )}
+
               <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0 text-[14px] text-[var(--ink-secondary)]">
                   <span className="num font-display mr-1.5 text-[44px] font-semibold leading-none tracking-[-0.04em] text-[var(--ink-primary)]">
-                    {entry.currentProgress}
+                    {displayProgress}
                   </span>
-                  {entry.totalProgress
-                    ? `of ${entry.totalProgress} ${noun}s ${entry.contentType === "anime" ? "watched" : "read"}`
-                    : `${noun}${entry.currentProgress === 1 ? "" : "s"} ${entry.contentType === "anime" ? "watched" : "read"}`}
+                  {displayTotal
+                    ? `of ${displayTotal} ${noun}s ${entry.contentType === "anime" ? "watched" : "read"}`
+                    : `${noun}${displayProgress === 1 ? "" : "s"} ${entry.contentType === "anime" ? "watched" : "read"}`}
                 </div>
                 {percent !== null && (
                   <span className="num text-[15px] font-semibold text-[var(--ink-primary)]">{percent}%</span>
@@ -215,8 +471,8 @@ export function EntryDetailDrawer({
                   type="button"
                   variant="secondary"
                   size="icon"
-                  disabled={entry.currentProgress <= 0}
-                  onClick={() => onDecrement(entry)}
+                  disabled={displayProgress <= 0}
+                  onClick={() => onDecrement(entry, activeSeason?.id)}
                   aria-label="Decrement progress by 1"
                 >
                   <Minus className="h-4 w-4" />
@@ -225,7 +481,7 @@ export function EntryDetailDrawer({
                 <Input
                   type="number"
                   min={0}
-                  max={entry.totalProgress ?? undefined}
+                  max={displayTotal ?? undefined}
                   value={draftProgress}
                   onChange={(e) => setDraftProgress(e.target.value)}
                   onBlur={commitProgressInput}
@@ -239,26 +495,260 @@ export function EntryDetailDrawer({
                 <Button
                   type="button"
                   disabled={isAtMax}
-                  onClick={() => onIncrement(entry)}
+                  onClick={() => onIncrement(entry, activeSeason?.id)}
                   data-testid="drawer-increment-btn"
                   className="flex-1"
                 >
                   {!isAtMax && <Plus className="h-4 w-4" strokeWidth={2.5} />}
                   <span>
-                    {isAtMax ? "Completed" : `${meta.unitLabel} ${entry.currentProgress + 1} ${entry.contentType === "anime" ? "watched" : "read"}`}
+                    {isAtMax
+                      ? "Completed"
+                      : `${meta.unitLabel} ${displayProgress + 1} ${entry.contentType === "anime" ? "watched" : "read"}`}
                   </span>
                 </Button>
               </div>
             </div>
 
+            {/* Nested Seasons / Parts */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-[13px] font-medium text-[var(--ink-secondary)]">
+                  <span>{entry.contentType === "anime" ? "Seasons" : "Parts & sequels"}</span>
+                  {nested && entry.seasons && (
+                    <span className="num text-[var(--ink-muted)]">{entry.seasons.length}</span>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="rounded-full"
+                  onClick={handleToggleAddSeason}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>{addSeasonOpen ? "Close" : "Add season"}</span>
+                </Button>
+              </div>
+
+              {nested && entry.seasons && (
+                <div className="space-y-2">
+                  {entry.seasons.map((s) => {
+                    const isSelected = activeSeason?.id === s.id;
+                    const sAtMax =
+                      s.totalProgress !== null &&
+                      s.totalProgress !== undefined &&
+                      s.currentProgress >= s.totalProgress;
+                    const sColor = getStatusVar(s.personalStatus, entry.contentType);
+                    return (
+                      <div
+                        key={s.id}
+                        className={cn(
+                          "flex items-center gap-2 rounded-[var(--r-md)] border px-3 py-2.5 transition-colors",
+                          isSelected
+                            ? "border-[var(--tone)] bg-[var(--bg-elevated)]"
+                            : "border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftProgress(String(s.currentProgress));
+                            void onUpdateEntry(entry.id, { activeSeasonId: s.id });
+                          }}
+                          className="min-w-0 flex-1 cursor-pointer text-left"
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ background: sColor }}
+                            />
+                            <span className="truncate text-[13.5px] font-medium text-[var(--ink-primary)]">
+                              {s.label}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 pl-4 text-[12px] text-[var(--ink-muted)]">
+                            <span>{getShortStatusLabel(s.personalStatus, entry.contentType)}</span>
+                            <span className="num text-[var(--ink-secondary)]">
+                              {meta.unitLabel} {s.currentProgress}
+                              {s.totalProgress ? `/${s.totalProgress}` : ""}
+                            </span>
+                            {s.seasonYear ? <span>{s.seasonYear}</span> : null}
+                          </div>
+                        </button>
+
+                        {!sAtMax && s.personalStatus !== "completed" && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            className="h-8 rounded-full px-2.5"
+                            onClick={() => onIncrement(entry, s.id)}
+                            aria-label={`Mark next ${noun} done for ${s.label}`}
+                          >
+                            <Plus className="h-3 w-3" strokeWidth={2.5} />
+                            <span className="num text-[12px]">1</span>
+                          </Button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveSeason(s.id)}
+                          aria-label={`Remove ${s.label}`}
+                          className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {addSeasonOpen && (
+                <div className="space-y-3 rounded-[var(--r-lg)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5">
+                  {/* Search AniList for any season/sequel */}
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--ink-muted)]" />
+                      <Input
+                        value={seasonAniQuery}
+                        onChange={(e) => setSeasonAniQuery(e.target.value)}
+                        placeholder={`Search AniList for ${entry.contentType === "anime" ? "another season or movie" : "a sequel or part"}`}
+                        className="bg-[var(--bg-surface)] pl-9"
+                      />
+                    </div>
+
+                    {seasonAniLoading && (
+                      <div className="flex items-center gap-2 text-[12.5px] text-[var(--ink-secondary)]">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        <span>Searching AniList…</span>
+                      </div>
+                    )}
+
+                    {seasonAniResults.length > 0 && (
+                      <div className="max-h-44 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                        {seasonAniResults.map((s) => (
+                          <button
+                            key={s.anilistId}
+                            type="button"
+                            onClick={() => void handleAttachSuggestionAsSeason(s)}
+                            className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--bg-elevated)]"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                                {s.title}
+                              </div>
+                              <div className="text-[12px] text-[var(--ink-muted)]">
+                                {s.format || meta.label}
+                                {s.seasonYear ? ` · ${s.seasonYear}` : ""}
+                                {s.totalProgress ? ` · ${s.totalProgress} ${meta.unitLabel}` : ""}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded-full border border-[var(--border-strong)] px-2.5 py-0.5 text-[12px] font-medium">
+                              Add
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {entry.anilistId && (
+                    <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12.5px] font-medium text-[var(--ink-secondary)]">
+                          Connected on AniList
+                        </span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={sequelLoading}
+                          onClick={() => void handleFindSequels()}
+                          className="h-7 px-2 text-[12px]"
+                        >
+                          {sequelLoading && <Loader2 className="h-3 w-3 animate-spin" />}
+                          <span>Refresh</span>
+                        </Button>
+                      </div>
+
+                      {sequelError && (
+                        <p className="text-[12.5px] text-[var(--ink-muted)]">{sequelError}</p>
+                      )}
+
+                      {sequelSuggestions.length > 0 && (
+                        <div className="max-h-40 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                          {sequelSuggestions.map((cand) => (
+                            <button
+                              key={cand.anilistId}
+                              type="button"
+                              onClick={() => void handleAttachAniListSeason(cand)}
+                              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--bg-elevated)]"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                                  {cand.suggestedLabel}
+                                </div>
+                                <div className="text-[12px] text-[var(--ink-muted)]">
+                                  {cand.format || meta.label}
+                                  {cand.seasonYear ? ` · ${cand.seasonYear}` : ""}
+                                  {cand.totalProgress ? ` · ${cand.totalProgress} ${meta.unitLabel}` : ""}
+                                </div>
+                              </div>
+                              <span className="shrink-0 rounded-full border border-[var(--border-strong)] px-2.5 py-0.5 text-[12px] font-medium">
+                                Add
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Manual quick-add */}
+                  <div className="space-y-2 border-t border-[var(--border-subtle)] pt-2.5">
+                    <span className="block text-[12.5px] font-medium text-[var(--ink-secondary)]">
+                      Or add manually
+                    </span>
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <Input
+                        value={newSeasonLabel}
+                        onChange={(e) => setNewSeasonLabel(e.target.value)}
+                        placeholder={entry.contentType === "anime" ? "e.g. Season 2" : "e.g. Part 2"}
+                        className="bg-[var(--bg-surface)]"
+                      />
+                      <Input
+                        type="number"
+                        min={1}
+                        value={newSeasonTotal}
+                        onChange={(e) => setNewSeasonTotal(e.target.value)}
+                        placeholder={entry.contentType === "anime" ? "Episodes" : "Chapters"}
+                        className="bg-[var(--bg-surface)] sm:w-28"
+                      />
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={!newSeasonLabel.trim()}
+                        onClick={() => void handleAddManualSeason()}
+                        className="h-10 shrink-0"
+                      >
+                        Add
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Shelf */}
             <div className="space-y-2.5">
               <div className="text-[13px] font-medium text-[var(--ink-secondary)]" id="shelf-label">
-                Shelf
+                {nested && activeSeason ? `Shelf (${activeSeason.label})` : "Shelf"}
               </div>
               <div role="radiogroup" aria-labelledby="shelf-label" className="flex flex-wrap gap-2">
                 {STATUS_ORDER.map((status) => {
-                  const selected = entry.personalStatus === status;
+                  const selected = displayStatus === status;
                   const color = getStatusVar(status, entry.contentType);
                   return (
                     <button
@@ -266,9 +756,7 @@ export function EntryDetailDrawer({
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => {
-                        if (!selected) void onUpdateEntry(entry.id, { personalStatus: status });
-                      }}
+                      onClick={() => void handleShelfChange(status)}
                       className={cn(
                         "inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors duration-150",
                         selected

@@ -4,11 +4,11 @@ import { coverVars } from "@/lib/colors";
 import { prefetchImage } from "@/lib/utils";
 import {
   CONTENT_TYPES,
+  getDisplayProgress,
   getProgressPercent,
   getProgressRatio,
   getShortStatusLabel,
   getStatusVar,
-  isAtMaxProgress,
   type LibraryEntry,
 } from "@/types/library";
 
@@ -28,15 +28,21 @@ export const PosterCard = memo(function PosterCard({
 }: PosterCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const meta = CONTENT_TYPES[entry.contentType];
-  const ratio = getProgressRatio(entry);
-  const percent = getProgressPercent(entry);
-  const atMax = isAtMaxProgress(entry);
-  const fillScale =
-    percent !== null
-      ? Math.max(entry.currentProgress > 0 ? 0.04 : 0, ratio)
-      : entry.currentProgress > 0
-        ? 0.4
-        : 0;
+  const display = getDisplayProgress(entry);
+  const seasonCount = entry.seasons?.length ?? 0;
+  const seriesPercent = getProgressPercent(entry);
+  const seriesRatio = getProgressRatio(entry);
+  const activeRatio =
+    display.total && display.total > 0
+      ? Math.min(1, Math.max(0, display.current / display.total))
+      : 0;
+  const ratio = seriesPercent !== null ? seriesRatio : activeRatio;
+  const hasKnownPercent = seriesPercent !== null || Boolean(display.total && display.total > 0);
+  const fillScale = hasKnownPercent
+    ? Math.max(display.current > 0 || entry.currentProgress > 0 ? 0.04 : 0, ratio)
+    : display.current > 0 || entry.currentProgress > 0
+      ? 0.4
+      : 0;
   const showCover = entry.coverImage && !imgFailed;
   const statusVar = getStatusVar(entry.personalStatus, entry.contentType);
   const warmBanner = () => prefetchImage(entry.bannerImage);
@@ -100,7 +106,13 @@ export const PosterCard = memo(function PosterCard({
             </span>
           )}
 
-          {!atMax && entry.personalStatus !== "completed" && (
+          {seasonCount > 1 && (
+            <span className="num pointer-events-none absolute right-2 top-2 inline-flex items-center rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-white">
+              {seasonCount} {entry.contentType === "anime" ? "seasons" : "parts"}
+            </span>
+          )}
+
+          {!display.atMax && entry.personalStatus !== "completed" && (
             <button
               type="button"
               onClick={(e) => {
@@ -129,10 +141,14 @@ export const PosterCard = memo(function PosterCard({
           {entry.title}
         </h3>
         <div className="flex items-center justify-between gap-2 text-[12.5px] text-[var(--ink-muted)]">
-          <span className="truncate">{meta.label}</span>
+          <span className="truncate">
+            {seasonCount > 1 && display.seasonIndex
+              ? `${meta.label} · ${entry.contentType === "anime" ? "S" : "P"}${display.seasonIndex}`
+              : meta.label}
+          </span>
           <span className="num shrink-0 text-[var(--ink-secondary)]">
-            {meta.unitLabel} {entry.currentProgress}
-            {entry.totalProgress ? `/${entry.totalProgress}` : ""}
+            {meta.unitLabel} {display.current}
+            {display.total ? `/${display.total}` : ""}
           </span>
         </div>
       </div>
