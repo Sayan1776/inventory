@@ -6,7 +6,7 @@ import { ContinueHero } from "@/components/ContinueHero";
 import { EntryDetailDrawer } from "@/components/EntryDetailDrawer";
 import { EntryFormDialog } from "@/components/EntryFormDialog";
 import { LibraryPulse } from "@/components/LibraryPulse";
-import { LibraryView } from "@/components/LibraryView";
+import { LibraryView, type GridDensity } from "@/components/LibraryView";
 import { POSTER_GRID, PosterCard } from "@/components/PosterCard";
 import { Rail, RailItem } from "@/components/Rail";
 import { SettingsDialog } from "@/components/SettingsDialog";
@@ -86,8 +86,26 @@ export function App() {
   const [formatFilter, setFormatFilter] = useState<ContentType | "all">("all");
   const [personalFilter, setPersonalFilter] = useState<PersonalStatus | "all">("all");
   const [releaseFilter, setReleaseFilter] = useState<ReleaseStatus | "all">("all");
+  const [genreFilter, setGenreFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<SortKey>("updated");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const [gridDensity, setGridDensity] = useState<GridDensity>(() => {
+    try {
+      return localStorage.getItem("anivault.gridDensity.v1") === "compact"
+        ? "compact"
+        : "comfortable";
+    } catch {
+      return "comfortable";
+    }
+  });
+  const [groupByShelf, setGroupByShelf] = useState<boolean>(() => {
+    try {
+      const v = localStorage.getItem("anivault.groupByShelf.v1");
+      return v === null ? true : v === "true";
+    } catch {
+      return true;
+    }
+  });
 
   const [themeMode, setThemeMode] = useState<ThemeMode>("dark");
   const [systemDark, setSystemDark] = useState(true);
@@ -278,6 +296,20 @@ export function App() {
       (e.personalStatus === "on_hold" || e.personalStatus === "planned")
   );
 
+  const availableGenres = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const e of entries) {
+      if (!e.genre) continue;
+      for (const raw of e.genre.split(",")) {
+        const g = raw.trim();
+        if (!g) continue;
+        const key = g.toLowerCase();
+        if (!map.has(key)) map.set(key, g);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [entries]);
+
   // Filtered entries for Library & shelf sections
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -306,6 +338,14 @@ export function App() {
 
       if (formatFilter !== "all" && e.contentType !== formatFilter) return false;
       if (releaseFilter !== "all" && e.releaseStatus !== releaseFilter) return false;
+      if (genreFilter !== "all") {
+        const target = genreFilter.toLowerCase();
+        const entryGenres = (e.genre || "")
+          .split(",")
+          .map((g) => g.trim().toLowerCase())
+          .filter(Boolean);
+        if (!entryGenres.includes(target)) return false;
+      }
 
       if (q) {
         const seasonHay = (e.seasons || []).map((s) => s.label).join(" ");
@@ -329,6 +369,7 @@ export function App() {
     personalFilter,
     formatFilter,
     releaseFilter,
+    genreFilter,
     searchQuery,
     sortBy,
   ]);
@@ -353,6 +394,7 @@ export function App() {
     setFormatFilter("all");
     setPersonalFilter("all");
     setReleaseFilter("all");
+    setGenreFilter("all");
     setMobileNavOpen(false);
   };
 
@@ -471,18 +513,38 @@ export function App() {
     setBackendConnected(res.backendConnected);
   };
 
+  const handleChangeGridDensity = useCallback((value: GridDensity) => {
+    setGridDensity(value);
+    try {
+      localStorage.setItem("anivault.gridDensity.v1", value);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const handleChangeGroupByShelf = useCallback((value: boolean) => {
+    setGroupByShelf(value);
+    try {
+      localStorage.setItem("anivault.groupByShelf.v1", String(value));
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
   const handleResetFilters = () => {
     setSearchQuery("");
     setFormatFilter("all");
     setPersonalFilter("all");
     setReleaseFilter("all");
+    setGenreFilter("all");
   };
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
     formatFilter !== "all" ||
     (activeSection === "library" && personalFilter !== "all") ||
-    releaseFilter !== "all";
+    releaseFilter !== "all" ||
+    genreFilter !== "all";
 
   const goLibrary = (personal: PersonalStatus | "all" = "all", format: ContentType | "all" = "all") => {
     setActiveSection("library");
@@ -879,10 +941,17 @@ export function App() {
                 onChangePersonalFilter={setPersonalFilter}
                 releaseFilter={releaseFilter}
                 onChangeReleaseFilter={setReleaseFilter}
+                genreFilter={genreFilter}
+                onChangeGenreFilter={setGenreFilter}
+                availableGenres={availableGenres}
                 sortBy={sortBy}
                 onChangeSortBy={setSortBy}
                 viewMode={viewMode}
                 onChangeViewMode={setViewMode}
+                gridDensity={gridDensity}
+                onChangeGridDensity={handleChangeGridDensity}
+                groupByShelf={groupByShelf}
+                onChangeGroupByShelf={handleChangeGroupByShelf}
                 hidePersonalFilter={activeSection !== "library"}
                 onResetFilters={handleResetFilters}
                 hasActiveFilters={hasActiveFilters}

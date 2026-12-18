@@ -1,5 +1,18 @@
-import { Filter, LayoutGrid, List, Plus, RotateCcw, SearchX, X } from "lucide-react";
-import { POSTER_GRID, PosterCard } from "@/components/PosterCard";
+import { useState } from "react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Filter,
+  Grid3x3,
+  Layers,
+  LayoutGrid,
+  List,
+  Plus,
+  RotateCcw,
+  SearchX,
+  X,
+} from "lucide-react";
+import { POSTER_GRID, POSTER_GRID_COMPACT, PosterCard } from "@/components/PosterCard";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -17,7 +30,6 @@ import {
   getDisplayProgress,
   getShortStatusLabel,
   getStatusVar,
-  getReleaseLabel,
   PERSONAL_STATUS_META,
   RELEASE_STATUS_META,
   type ContentType,
@@ -28,6 +40,8 @@ import {
   type SortKey,
   type ViewMode,
 } from "@/types/library";
+
+export type GridDensity = "comfortable" | "compact";
 
 interface LibraryViewProps {
   heading: string;
@@ -42,10 +56,17 @@ interface LibraryViewProps {
   onChangePersonalFilter: (value: PersonalStatus | "all") => void;
   releaseFilter: ReleaseStatus | "all";
   onChangeReleaseFilter: (value: ReleaseStatus | "all") => void;
+  genreFilter: string;
+  onChangeGenreFilter: (value: string) => void;
+  availableGenres: string[];
   sortBy: SortKey;
   onChangeSortBy: (value: SortKey) => void;
   viewMode: ViewMode;
   onChangeViewMode: (value: ViewMode) => void;
+  gridDensity: GridDensity;
+  onChangeGridDensity: (value: GridDensity) => void;
+  groupByShelf: boolean;
+  onChangeGroupByShelf: (value: boolean) => void;
   hidePersonalFilter?: boolean;
   onResetFilters: () => void;
   hasActiveFilters: boolean;
@@ -70,6 +91,26 @@ const SHELF_TABS: Array<{ id: NavSection; label: string; color?: string }> = [
   { id: "completed", label: "Completed", color: "var(--st-completed)" },
   { id: "dropped", label: "Dropped", color: "var(--st-dropped)" },
 ];
+
+const SHELF_GROUPS: Array<{ status: PersonalStatus; label: string; color: string }> = [
+  { status: "in_progress", label: "Watching & Reading", color: "var(--st-watching)" },
+  { status: "planned", label: "Planned", color: "var(--st-planned)" },
+  { status: "on_hold", label: "On hold", color: "var(--st-on_hold)" },
+  { status: "completed", label: "Completed", color: "var(--st-completed)" },
+  { status: "dropped", label: "Dropped", color: "var(--st-dropped)" },
+];
+
+const COLLAPSED_STORAGE_KEY = "anivault.collapsedShelves.v1";
+
+function loadCollapsedShelves(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_STORAGE_KEY);
+    if (raw) return JSON.parse(raw) as Record<string, boolean>;
+  } catch {
+    // ignore storage errors
+  }
+  return {};
+}
 
 function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }) {
   return (
@@ -98,10 +139,17 @@ export function LibraryView({
   onChangePersonalFilter,
   releaseFilter,
   onChangeReleaseFilter,
+  genreFilter,
+  onChangeGenreFilter,
+  availableGenres,
   sortBy,
   onChangeSortBy,
   viewMode,
   onChangeViewMode,
+  gridDensity,
+  onChangeGridDensity,
+  groupByShelf,
+  onChangeGroupByShelf,
   hidePersonalFilter = false,
   onResetFilters,
   hasActiveFilters,
@@ -109,17 +157,160 @@ export function LibraryView({
   onIncrement,
   onOpenAdd,
 }: LibraryViewProps) {
+  const [collapsedShelves, setCollapsedShelves] = useState<Record<string, boolean>>(loadCollapsedShelves);
+
+  const toggleCollapseShelf = (status: PersonalStatus) => {
+    setCollapsedShelves((prev) => {
+      const next = { ...prev, [status]: !prev[status] };
+      try {
+        localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const activeMenuFilterCount =
-    (!hidePersonalFilter && personalFilter !== "all" ? 1 : 0) + (releaseFilter !== "all" ? 1 : 0);
+    (!hidePersonalFilter && personalFilter !== "all" ? 1 : 0) +
+    (releaseFilter !== "all" ? 1 : 0) +
+    (genreFilter !== "all" ? 1 : 0);
+
+  const canGroup = activeSection === "library" && personalFilter === "all";
+  const showGrouped = canGroup && groupByShelf;
+  const gridClass = gridDensity === "compact" ? POSTER_GRID_COMPACT : POSTER_GRID;
+
+  const renderGrid = (list: LibraryEntry[], showSubline: boolean) => (
+    <div className={gridClass}>
+      {list.map((entry) => (
+        <PosterCard
+          key={entry.id}
+          entry={entry}
+          onOpenDetail={onOpenDetail}
+          onIncrement={onIncrement}
+          showStatusSubline={showSubline}
+          compact={gridDensity === "compact"}
+        />
+      ))}
+    </div>
+  );
+
+  const renderList = (list: LibraryEntry[], showStatusDot: boolean) => (
+    <div className="space-y-1.5">
+      {list.map((entry) => {
+        const meta = CONTENT_TYPES[entry.contentType];
+        const display = getDisplayProgress(entry);
+        const seasonCount = entry.seasons?.length ?? 0;
+        const ratio =
+          display.total && display.total > 0
+            ? Math.min(1, Math.max(0, display.current / display.total))
+            : 0;
+        const hasKnownPercent = Boolean(display.total && display.total > 0);
+        const showBar =
+          (entry.personalStatus === "in_progress" || entry.personalStatus === "on_hold") &&
+          display.current > 0;
+        const fill = hasKnownPercent ? Math.max(0.05, ratio) : 0.35;
+
+        return (
+          <div
+            key={entry.id}
+            style={coverVars(entry.accentColor)}
+            onPointerEnter={() => prefetchImage(entry.bannerImage)}
+            onFocus={() => prefetchImage(entry.bannerImage)}
+            className="group flex flex-col gap-3 rounded-[var(--r-md)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2.5 transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] sm:flex-row sm:items-center sm:gap-4"
+          >
+            <button
+              type="button"
+              onClick={() => onOpenDetail(entry)}
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left"
+            >
+              <div className="h-14 w-10 shrink-0 overflow-hidden rounded-[8px] bg-[var(--bg-interactive)] ring-1 ring-[var(--border-subtle)]">
+                {entry.coverImage ? (
+                  <img src={entry.coverImage} alt="" loading="lazy" className="h-full w-full object-cover" />
+                ) : (
+                  <div className="font-display flex h-full w-full items-center justify-center text-[15px] font-semibold text-[var(--ink-secondary)]">
+                    {entry.title.slice(0, 1).toUpperCase()}
+                  </div>
+                )}
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="truncate text-[14.5px] font-semibold text-[var(--ink-primary)]">
+                  {entry.title}
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12.5px] text-[var(--ink-secondary)]">
+                  <span>
+                    {meta.label}
+                    {seasonCount > 1
+                      ? ` · ${seasonCount} ${entry.contentType === "anime" ? "seasons" : "parts"}`
+                      : ""}
+                  </span>
+                  {showStatusDot && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: getStatusVar(entry.personalStatus, entry.contentType) }}
+                      />
+                      {getShortStatusLabel(entry.personalStatus, entry.contentType)}
+                    </span>
+                  )}
+                  <span className="hidden text-[var(--ink-muted)] lg:inline">
+                    {formatRelativeDate(entry.updatedAt)}
+                  </span>
+                </div>
+              </div>
+            </button>
+
+            <div className="flex items-center justify-between gap-4 sm:justify-end">
+              <div className="w-32 space-y-1.5">
+                <div className="num flex items-center justify-between text-[12.5px]">
+                  <span className="font-medium text-[var(--ink-primary)]">
+                    {seasonCount > 1 && display.seasonIndex
+                      ? `${entry.contentType === "anime" ? "S" : "P"}${display.seasonIndex} · `
+                      : ""}
+                    {meta.unitLabel} {display.current}
+                    {display.total ? `/${display.total}` : ""}
+                  </span>
+                  {entry.rating ? (
+                    <span className="text-[var(--ink-muted)]">{entry.rating}/10</span>
+                  ) : null}
+                </div>
+                {showBar && (
+                  <div className="h-[3px] w-full overflow-hidden rounded-full bg-[var(--bg-interactive)]">
+                    <div className="av-fill-neutral" style={{ transform: `scaleX(${fill})` }} />
+                  </div>
+                )}
+              </div>
+
+              {!display.atMax && entry.personalStatus !== "completed" ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-8 rounded-full px-2.5"
+                  onClick={() => onIncrement(entry)}
+                  aria-label={`Mark next ${meta.unitFull.slice(0, -1).toLowerCase()} done for ${entry.title}`}
+                >
+                  <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  <span className="num">1</span>
+                </Button>
+              ) : (
+                <span className="w-[50px] shrink-0" aria-hidden="true" />
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
-    <section className="space-y-7">
+    <section className="space-y-6">
       <header className="flex items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="font-display text-[clamp(2.1rem,4.4vw,3rem)] font-semibold leading-none tracking-[-0.04em] head-balance">
+          <h1 className="font-display text-[clamp(2rem,4.2vw,2.85rem)] font-semibold leading-none tracking-[-0.04em] head-balance">
             {heading}
           </h1>
-          <p className="mt-2.5 text-[15px] text-[var(--ink-secondary)]">{subheading}</p>
+          <p className="mt-2 text-[14.5px] text-[var(--ink-secondary)]">{subheading}</p>
         </div>
         <div className="num shrink-0 pb-1 text-[14px] text-[var(--ink-muted)]" aria-live="polite">
           {entries.length} {entries.length === 1 ? "title" : "titles"}
@@ -140,7 +331,7 @@ export function LibraryView({
                 type="button"
                 onClick={() => onSelectSection(tab.id)}
                 className={cn(
-                  "inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors",
+                  "inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium transition-colors",
                   active
                     ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                     : "border-transparent bg-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
@@ -154,7 +345,7 @@ export function LibraryView({
                   />
                 )}
                 <span>{tab.label}</span>
-                <span className="num text-[12.5px] text-[var(--ink-muted)]">{counts[tab.id]}</span>
+                <span className="num text-[12px] text-[var(--ink-muted)]">{counts[tab.id]}</span>
               </button>
             );
           })}
@@ -162,7 +353,7 @@ export function LibraryView({
       )}
 
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div
             className="scrollbar-none inline-flex max-w-full overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
             role="tablist"
@@ -178,7 +369,7 @@ export function LibraryView({
                   aria-selected={active}
                   onClick={() => onChangeFormatFilter(tab.id)}
                   className={cn(
-                    "h-8 shrink-0 cursor-pointer rounded-full px-3.5 text-[13.5px] font-medium transition-colors duration-150 sm:px-4",
+                    "h-8 shrink-0 cursor-pointer rounded-full px-3.5 text-[13px] font-medium transition-colors duration-150 sm:px-4",
                     active
                       ? "bg-[var(--action)] text-[var(--action-fg)]"
                       : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -191,7 +382,7 @@ export function LibraryView({
           </div>
 
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <div className="min-w-[150px] flex-1 sm:w-[190px] sm:flex-none">
+            <div className="min-w-[140px] flex-1 sm:w-[176px] sm:flex-none">
               <Select value={sortBy} onValueChange={(val) => onChangeSortBy(val as SortKey)}>
                 <SelectTrigger aria-label="Sort titles" className="h-10 rounded-full pl-4">
                   <SelectValue placeholder="Sort by" />
@@ -242,6 +433,27 @@ export function LibraryView({
                   </div>
                 )}
 
+                {availableGenres.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-[13px] font-medium text-[var(--ink-secondary)]">
+                      Genre
+                    </label>
+                    <Select value={genreFilter} onValueChange={onChangeGenreFilter}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All genres</SelectItem>
+                        {availableGenres.map((genre) => (
+                          <SelectItem key={genre} value={genre}>
+                            {genre}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label className="block text-[13px] font-medium text-[var(--ink-secondary)]">
                     Release status
@@ -273,6 +485,24 @@ export function LibraryView({
               </PopoverContent>
             </Popover>
 
+            {canGroup && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={() => onChangeGroupByShelf(!groupByShelf)}
+                aria-label={groupByShelf ? "Switch to flat grid" : "Group by shelf"}
+                aria-pressed={groupByShelf}
+                title={groupByShelf ? "Grouped by shelf" : "Flat layout"}
+                className={cn(
+                  "rounded-full",
+                  groupByShelf && "border-[var(--border-strong)] bg-[var(--bg-interactive)]"
+                )}
+              >
+                <Layers className="h-4 w-4" />
+              </Button>
+            )}
+
             <div
               className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
               role="group"
@@ -280,19 +510,45 @@ export function LibraryView({
             >
               {(
                 [
-                  { mode: "grid" as ViewMode, label: "Grid view", Icon: LayoutGrid },
-                  { mode: "list" as ViewMode, label: "List view", Icon: List },
-                ]
-              ).map(({ mode, label, Icon }) => (
+                  {
+                    key: "comfortable",
+                    label: "Comfortable grid",
+                    active: viewMode === "grid" && gridDensity === "comfortable",
+                    onClick: () => {
+                      onChangeViewMode("grid");
+                      onChangeGridDensity("comfortable");
+                    },
+                    Icon: LayoutGrid,
+                  },
+                  {
+                    key: "compact",
+                    label: "Compact grid",
+                    active: viewMode === "grid" && gridDensity === "compact",
+                    onClick: () => {
+                      onChangeViewMode("grid");
+                      onChangeGridDensity("compact");
+                    },
+                    Icon: Grid3x3,
+                  },
+                  {
+                    key: "list",
+                    label: "List view",
+                    active: viewMode === "list",
+                    onClick: () => onChangeViewMode("list"),
+                    Icon: List,
+                  },
+                ] as const
+              ).map(({ key, label, active, onClick, Icon }) => (
                 <button
-                  key={mode}
+                  key={key}
                   type="button"
-                  onClick={() => onChangeViewMode(mode)}
+                  onClick={onClick}
                   aria-label={label}
-                  aria-pressed={viewMode === mode}
+                  aria-pressed={active}
+                  title={label}
                   className={cn(
-                    "inline-flex h-8 w-9 cursor-pointer items-center justify-center rounded-full transition-colors",
-                    viewMode === mode
+                    "inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full transition-colors",
+                    active
                       ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)]"
                       : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                   )}
@@ -304,12 +560,18 @@ export function LibraryView({
           </div>
         </div>
 
-        {(activeMenuFilterCount > 0) && (
+        {activeMenuFilterCount > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {!hidePersonalFilter && personalFilter !== "all" && (
               <FilterChip
                 label={PERSONAL_STATUS_META[personalFilter].label}
                 onRemove={() => onChangePersonalFilter("all")}
+              />
+            )}
+            {genreFilter !== "all" && (
+              <FilterChip
+                label={genreFilter}
+                onRemove={() => onChangeGenreFilter("all")}
               />
             )}
             {releaseFilter !== "all" && (
@@ -349,124 +611,57 @@ export function LibraryView({
             )}
           </div>
         </div>
-      ) : viewMode === "grid" ? (
-        <div key="grid" className={cn("av-screen-enter", POSTER_GRID)}>
-          {entries.map((entry) => (
-            <PosterCard
-              key={entry.id}
-              entry={entry}
-              onOpenDetail={onOpenDetail}
-              onIncrement={onIncrement}
-              showStatusSubline
-            />
-          ))}
-        </div>
-      ) : (
-        <div key="list" className="av-screen-enter space-y-2">
-          {entries.map((entry) => {
-            const meta = CONTENT_TYPES[entry.contentType];
-            const display = getDisplayProgress(entry);
-            const seasonCount = entry.seasons?.length ?? 0;
-            const ratio =
-              display.total && display.total > 0
-                ? Math.min(1, Math.max(0, display.current / display.total))
-                : 0;
-            const percent =
-              display.total && display.total > 0 ? Math.round(ratio * 100) : null;
-            const atMax = display.atMax;
-            const fill =
-              percent !== null
-                ? Math.max(display.current > 0 ? 0.04 : 0, ratio)
-                : display.current > 0
-                  ? 0.4
-                  : 0;
-
+      ) : showGrouped ? (
+        <div key={`grouped-${viewMode}-${gridDensity}`} className="av-screen-enter space-y-8">
+          {SHELF_GROUPS.map((group) => {
+            const groupEntries = entries.filter((e) => e.personalStatus === group.status);
+            if (groupEntries.length === 0) return null;
+            const collapsed = Boolean(collapsedShelves[group.status]);
             return (
-              <div
-                key={entry.id}
-                style={coverVars(entry.accentColor)}
-                onPointerEnter={() => prefetchImage(entry.bannerImage)}
-                onFocus={() => prefetchImage(entry.bannerImage)}
-                className="cover-tone group flex flex-col gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 transition-colors duration-150 hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] sm:flex-row sm:items-center sm:gap-5"
-              >
+              <section key={group.status} className="space-y-4">
                 <button
                   type="button"
-                  onClick={() => onOpenDetail(entry)}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
+                  onClick={() => toggleCollapseShelf(group.status)}
+                  aria-expanded={!collapsed}
+                  className="group flex w-full cursor-pointer items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-2.5 text-left"
                 >
-                  <div className="h-[72px] w-12 shrink-0 overflow-hidden rounded-[10px] bg-[var(--bg-interactive)] ring-1 ring-[var(--border-subtle)]">
-                    {entry.coverImage ? (
-                      <img src={entry.coverImage} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  <span className="flex items-center gap-2.5">
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ background: group.color }}
+                    />
+                    <span className="font-display text-[18px] font-semibold text-[var(--ink-primary)]">
+                      {group.label}
+                    </span>
+                    <span className="num text-[14px] text-[var(--ink-muted)]">
+                      {groupEntries.length}
+                    </span>
+                  </span>
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors group-hover:bg-[var(--bg-elevated)] group-hover:text-[var(--ink-primary)]">
+                    {collapsed ? (
+                      <ChevronRight className="h-4 w-4" />
                     ) : (
-                      <div className="font-display flex h-full w-full items-center justify-center text-[16px] font-semibold text-[var(--ink-secondary)]">
-                        {entry.title.slice(0, 1).toUpperCase()}
-                      </div>
+                      <ChevronDown className="h-4 w-4" />
                     )}
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <div className="truncate text-[15px] font-semibold text-[var(--ink-primary)]">
-                      {entry.title}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[var(--ink-secondary)]">
-                      <span>
-                        {meta.label}
-                        {seasonCount > 1
-                          ? ` · ${seasonCount} ${entry.contentType === "anime" ? "seasons" : "parts"}`
-                          : ""}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span
-                          aria-hidden="true"
-                          className="h-2 w-2 rounded-full"
-                          style={{ background: getStatusVar(entry.personalStatus, entry.contentType) }}
-                        />
-                        {getShortStatusLabel(entry.personalStatus, entry.contentType)}
-                      </span>
-                      <span className="hidden text-[var(--ink-muted)] md:inline">
-                        {getReleaseLabel(entry.releaseStatus, entry.contentType)}
-                      </span>
-                      <span className="hidden text-[var(--ink-muted)] lg:inline">
-                        Updated {formatRelativeDate(entry.updatedAt)}
-                      </span>
-                      {entry.isSample && <span className="text-[var(--ink-muted)]">Sample</span>}
-                    </div>
-                  </div>
+                  </span>
                 </button>
 
-                <div className="flex items-center justify-between gap-5 sm:justify-end">
-                  <div className="w-36 space-y-1.5">
-                    <div className="num flex items-center justify-between text-[13px]">
-                      <span className="font-medium text-[var(--ink-primary)]">
-                        {seasonCount > 1 && display.seasonIndex
-                          ? `${entry.contentType === "anime" ? "S" : "P"}${display.seasonIndex} · `
-                          : ""}
-                        {meta.unitLabel} {display.current}
-                        {display.total ? `/${display.total}` : ""}
-                      </span>
-                      {entry.rating ? (
-                        <span className="text-[var(--ink-secondary)]">{entry.rating}/10</span>
-                      ) : null}
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-interactive)]">
-                      <div className="av-fill" style={{ transform: `scaleX(${fill})` }} />
-                    </div>
-                  </div>
-
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="rounded-full"
-                    disabled={atMax}
-                    onClick={() => onIncrement(entry)}
-                    aria-label={`Mark next ${meta.unitFull.slice(0, -1).toLowerCase()} done for ${entry.title}`}
-                  >
-                    <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
-                    <span className="num">1</span>
-                  </Button>
-                </div>
-              </div>
+                {!collapsed &&
+                  (viewMode === "grid"
+                    ? renderGrid(groupEntries, false)
+                    : renderList(groupEntries, false))}
+              </section>
             );
           })}
+        </div>
+      ) : viewMode === "grid" ? (
+        <div key={`grid-${gridDensity}`} className="av-screen-enter">
+          {renderGrid(entries, activeSection === "library")}
+        </div>
+      ) : (
+        <div key="list" className="av-screen-enter">
+          {renderList(entries, activeSection === "library")}
         </div>
       )}
     </section>

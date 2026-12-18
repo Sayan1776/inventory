@@ -52,6 +52,7 @@
   --st-planned: #b49cff;
 
   --shadow-pop: 0 28px 70px -14px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--border-subtle);
+  --bar-neutral: rgba(245, 244, 240, 0.78);
 
   /* shadcn bridge */
   --background: var(--bg-canvas);
@@ -111,6 +112,7 @@ html.light {
   --st-planned: #684cd1;
 
   --shadow-pop: 0 24px 60px -16px rgba(17, 18, 34, 0.26), 0 0 0 1px var(--border-subtle);
+  --bar-neutral: rgba(17, 18, 24, 0.58);
   color-scheme: light;
 }
 
@@ -183,6 +185,15 @@ html:not(.light) .cover-tone {
   background: var(--tone, var(--accent-default));
   transform-origin: left center;
   transition: transform 480ms var(--ease-out);
+}
+
+.av-fill-neutral {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar-neutral);
+  transform-origin: left center;
+  transition: transform 420ms var(--ease-out);
 }
 
 .scrollbar-none {
