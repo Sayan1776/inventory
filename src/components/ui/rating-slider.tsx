@@ -46,7 +46,7 @@ export function RatingSlider({
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2 text-[13px]">
         <label htmlFor={id} className="font-medium text-[var(--ink-secondary)]">
           {label}
@@ -57,7 +57,7 @@ export function RatingSlider({
               type="button"
               onClick={() => commit(null)}
               aria-label="Clear rating"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2 py-0.5 text-[12px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-[var(--r-sm)] px-2 py-0.5 text-[12px] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
             >
               <X className="h-3 w-3" />
               <span>Clear</span>
@@ -70,38 +70,38 @@ export function RatingSlider({
                 <span className="font-normal text-[var(--ink-muted)]"> / 10</span>
               </>
             ) : (
-              <span className="font-medium text-[var(--ink-muted)]">Not rated</span>
+              <span className="font-medium text-[var(--ink-muted)]">Unrated</span>
             )}
           </span>
         </div>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2.5">
         <button
           type="button"
           onClick={() => stepBy(-0.1)}
           disabled={isRated && sliderVal <= 1}
           aria-label="Decrease rating by 0.1"
           className={cn(
-            "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] transition-colors",
-            "hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+            "av-keycap inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--r-md)] text-[var(--ink-secondary)] transition-colors",
+            "hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)] active:translate-y-[0.5px] disabled:opacity-40 disabled:shadow-none"
           )}
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
 
-        <div className="relative flex-1 pt-0.5">
+        <div className="relative flex-1">
           <div className="relative flex h-9 items-center">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-1/2 h-[6px] -translate-y-1/2 overflow-hidden rounded-full bg-[var(--bg-interactive)]"
+              className="av-recessed pointer-events-none absolute inset-x-0 top-1/2 h-[7px] -translate-y-1/2 overflow-hidden rounded-[var(--r-sm)]"
             >
               {isRated && (
                 <div
-                  className="h-full rounded-full"
+                  className="h-full rounded-[var(--r-sm)]"
                   style={{
                     width: `calc(10px + (100% - 20px) * ${ratio})`,
-                    background: "var(--tone, var(--accent-default))",
+                    background: "var(--ink-primary)",
                   }}
                 />
               )}
@@ -116,7 +116,7 @@ export function RatingSlider({
               value={sliderVal}
               data-unrated={!isRated ? "true" : undefined}
               aria-label="Rating out of 10"
-              aria-valuetext={isRated ? `${formatRating(sliderVal)} out of 10` : "Not rated"}
+              aria-valuetext={isRated ? `${formatRating(sliderVal)} out of 10` : "Unrated"}
               onPointerDown={() => {
                 draggingRef.current = true;
               }}
@@ -159,16 +159,18 @@ export function RatingSlider({
 
           <div
             aria-hidden="true"
-            className="num relative h-3.5 text-[11px] font-medium text-[var(--ink-muted)]"
+            className="num relative h-4 text-[10.5px] font-medium text-[var(--ink-muted)]"
           >
-            <span className="absolute left-[10px] -translate-x-1/2">1</span>
-            <span
-              className="absolute -translate-x-1/2"
-              style={{ left: "calc(10px + (100% - 20px) * 0.4444)" }}
-            >
-              5
-            </span>
-            <span className="absolute right-[10px] translate-x-1/2">10</span>
+            {[0, 0.2222, 0.4444, 0.6667, 1].map((pos, idx) => (
+              <span
+                key={idx}
+                className="absolute top-0 flex -translate-x-1/2 flex-col items-center gap-0.5"
+                style={{ left: `calc(10px + (100% - 20px) * ${pos})` }}
+              >
+                <span className="h-1.5 w-px bg-[var(--border-strong)]" />
+                {idx === 0 ? "1" : idx === 2 ? "5" : idx === 4 ? "10" : null}
+              </span>
+            ))}
           </div>
         </div>
 
@@ -178,8 +180,8 @@ export function RatingSlider({
           disabled={isRated && sliderVal >= 10}
           aria-label="Increase rating by 0.1"
           className={cn(
-            "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--ink-secondary)] transition-colors",
-            "hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] disabled:opacity-40"
+            "av-keycap inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-[var(--r-md)] text-[var(--ink-secondary)] transition-colors",
+            "hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)] active:translate-y-[0.5px] disabled:opacity-40 disabled:shadow-none"
           )}
         >
           <Plus className="h-3.5 w-3.5" />

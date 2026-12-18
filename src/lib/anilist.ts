@@ -37,6 +37,13 @@ export interface RecommendationItem {
   basedOnTitle?: string;
 }
 
+export interface AniListExternalLink {
+  url: string;
+  site: string;
+  type?: string;
+  language?: string | null;
+}
+
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const aniCache = new Map<string, { expiresAt: number; data: unknown }>();
 
@@ -776,4 +783,49 @@ export async function fetchAniListSeasonChain(
   });
 
   return { seriesTitle, seasons };
+}
+
+export async function fetchAniListExternalLinks(
+  anilistId: number
+): Promise<AniListExternalLink[]> {
+  const gql = `
+    query ($id: Int) {
+      Media(id: $id) {
+        externalLinks {
+          url
+          site
+          type
+          language
+        }
+      }
+    }
+  `;
+
+  type ExtResp = {
+    Media?: {
+      externalLinks?: Array<{
+        url?: string | null;
+        site?: string | null;
+        type?: string | null;
+        language?: string | null;
+      }>;
+    };
+  };
+
+  try {
+    const data = await postAniList<ExtResp>(gql, { id: anilistId }, `ext:${anilistId}`);
+    const links = data?.Media?.externalLinks ?? [];
+    return links
+      .filter((item): item is { url: string; site: string; type?: string | null; language?: string | null } =>
+        Boolean(item?.url && item?.site && /^https?:\/\//i.test(item.url))
+      )
+      .map((item) => ({
+        url: item.url,
+        site: item.site,
+        type: item.type || undefined,
+        language: item.language ?? null,
+      }));
+  } catch {
+    return [];
+  }
 }

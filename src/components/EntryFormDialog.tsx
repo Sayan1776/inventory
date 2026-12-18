@@ -29,8 +29,10 @@ import { cn } from "@/lib/utils";
 import {
   CONTENT_TYPES,
   computeSeriesRollup,
+  isReadableFormat,
   normalizeRating,
   RELEASE_STATUS_META,
+  sanitizeExternalUrl,
   WEEKDAYS,
   type ContentType,
   type LibraryEntry,
@@ -90,6 +92,7 @@ export function EntryFormDialog({
   const [anilistId, setAnilistId] = useState<number | undefined>(undefined);
   const [anilistUrl, setAnilistUrl] = useState<string | undefined>(undefined);
   const [releaseDay, setReleaseDay] = useState<Weekday | "none">("none");
+  const [readUrl, setReadUrl] = useState("");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -133,6 +136,7 @@ export function EntryFormDialog({
       setAnilistId(initialEntry.anilistId);
       setAnilistUrl(initialEntry.anilistUrl);
       setReleaseDay(initialEntry.releaseDay || "none");
+      setReadUrl(initialEntry.readUrl || "");
       setNotes(initialEntry.notes || "");
     } else {
       setTitle("");
@@ -150,6 +154,7 @@ export function EntryFormDialog({
       setAnilistId(undefined);
       setAnilistUrl(undefined);
       setReleaseDay("none");
+      setReadUrl("");
       setNotes("");
       if (prefillSuggestion) {
         applySuggestion(prefillSuggestion, true);
@@ -381,6 +386,7 @@ export function EntryFormDialog({
           anilistId,
           anilistUrl,
           releaseDay: releaseDay === "none" ? undefined : releaseDay,
+          readUrl: isReadableFormat(contentType) ? sanitizeExternalUrl(readUrl) : undefined,
           notes: notes.trim() || undefined,
           isSample: false,
         });
@@ -438,6 +444,7 @@ export function EntryFormDialog({
         anilistId,
         anilistUrl,
         releaseDay: releaseDay === "none" ? undefined : releaseDay,
+        readUrl: isReadableFormat(contentType) ? sanitizeExternalUrl(readUrl) : undefined,
         notes: notes.trim() || undefined,
         isSample: false,
       });
@@ -895,6 +902,21 @@ export function EntryFormDialog({
                 </Button>
               </div>
             </div>
+
+            {isReadableFormat(contentType) && (
+              <div className="space-y-1.5 sm:col-span-2">
+                <label htmlFor="entry-read-url" className="text-[13px] font-medium text-[var(--ink-secondary)]">
+                  Direct reading link (optional)
+                </label>
+                <Input
+                  id="entry-read-url"
+                  type="url"
+                  value={readUrl}
+                  onChange={(e) => setReadUrl(e.target.value)}
+                  placeholder="https://... (auto-resolves via MangaDex / official reader if blank)"
+                />
+              </div>
+            )}
 
             <div className="space-y-1.5 sm:col-span-2">
               <label htmlFor="entry-notes" className="text-[13px] font-medium text-[var(--ink-secondary)]">

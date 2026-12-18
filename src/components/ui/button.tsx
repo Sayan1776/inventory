@@ -4,13 +4,14 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-md)] text-[14px] font-medium transition-[transform,background-color,border-color,color,opacity,box-shadow] duration-150 ease-out active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer select-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--r-md)] text-[13.5px] font-medium transition-[transform,background-color,border-color,color,opacity,box-shadow] duration-150 ease-out active:translate-y-[0.5px] active:scale-[0.985] disabled:pointer-events-none disabled:opacity-40 disabled:shadow-none [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer select-none",
   {
     variants: {
       variant: {
-        default: "bg-[var(--action)] text-[var(--action-fg)] hover:bg-[var(--action-hover)]",
+        default:
+          "bg-[var(--action)] text-[var(--action-fg)] shadow-[var(--shadow-primary)] hover:bg-[var(--action-hover)]",
         secondary:
-          "bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-subtle)] hover:bg-[var(--bg-interactive)] hover:border-[var(--border-strong)]",
+          "bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-[var(--shadow-control)] hover:bg-[var(--bg-interactive)]",
         outline:
           "border border-[var(--border-strong)] bg-transparent text-[var(--ink-primary)] hover:bg-[var(--bg-elevated)]",
         ghost:
@@ -18,13 +19,13 @@ const buttonVariants = cva(
         destructive:
           "bg-transparent text-[var(--accent-danger)] border border-[color-mix(in_oklab,var(--accent-danger)_40%,transparent)] hover:bg-[var(--accent-danger)] hover:text-[var(--accent-danger-fg)]",
         glass:
-          "bg-[color-mix(in_oklab,var(--bg-surface)_76%,transparent)] text-[var(--ink-primary)] border border-[var(--border-strong)] backdrop-blur-sm hover:bg-[var(--bg-elevated)]",
+          "bg-[color-mix(in_oklab,var(--bg-surface)_82%,transparent)] text-[var(--ink-primary)] border border-[var(--border-strong)] shadow-[var(--shadow-control)] backdrop-blur-sm hover:bg-[var(--bg-elevated)]",
       },
       size: {
-        default: "h-10 px-4",
-        sm: "h-8 px-3 text-[13px] rounded-[var(--r-sm)]",
-        lg: "h-12 px-6 text-[15px] rounded-[14px]",
-        icon: "h-10 w-10",
+        default: "h-9 px-4",
+        sm: "h-8 px-3 text-[12.5px] rounded-[var(--r-sm)]",
+        lg: "h-11 px-6 text-[14px] rounded-[var(--r-md)]",
+        icon: "h-9 w-9 rounded-[var(--r-md)]",
       },
     },
     defaultVariants: {

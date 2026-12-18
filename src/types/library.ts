@@ -81,6 +81,7 @@ export interface LibraryEntry {
   genre?: string;
   rating?: number | null;
   releaseDay?: Weekday;
+  readUrl?: string;
   updatedAt: string;
   notes?: string;
   isSample?: boolean;
@@ -235,6 +236,20 @@ export function isAtMaxProgress(entry: LibraryEntry): boolean {
 
 export function isReadableFormat(type: ContentType): boolean {
   return type === "manga" || type === "manhwa";
+}
+
+export function sanitizeExternalUrl(raw?: string | null): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
 }
 
 export function getMangaReadUrl(title: string): string {

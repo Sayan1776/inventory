@@ -1,58 +1,64 @@
-/* AniVault design system: obsidian screening room, artwork-driven spotlight, Bricolage Grotesque + Geist */
+/* AniVault design system: Noctra film-noir editorial + tactile ceramic relief */
 @import "tailwindcss" source("../src");
 
 :root {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "Bricolage Grotesque Variable", "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-editorial: "Cormorant Garamond", Georgia, "Times New Roman", serif;
 
-  /* Radius hierarchy: controls < cards < panels < stage */
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
-  --r-xl: 22px;
-  --r-hero: 28px;
+  /* Architectural radius discipline */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --r-hero: 14px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
 
-  /* Midnight Screening room (default) */
-  --bg-canvas: #06070b;
-  --bg-surface: #0e1017;
-  --bg-elevated: #161a25;
-  --bg-interactive: #1f2433;
-  --bg-scrim: rgba(4, 5, 9, 0.84);
-  --bg-glass: rgba(6, 7, 11, 0.86);
+  /* Film-noir obsidian dark (default) */
+  --bg-canvas: #111110;
+  --bg-surface: #181816;
+  --bg-elevated: #21201d;
+  --bg-interactive: #2b2a26;
+  --bg-recessed: #0b0b0a;
+  --bg-scrim: rgba(8, 8, 7, 0.86);
+  --bg-glass: rgba(17, 17, 16, 0.9);
 
-  --ink-primary: #f4f2ec;
-  --ink-secondary: #a4a9be;
-  --ink-muted: #727890;
+  --ink-primary: #eae5dc;
+  --ink-secondary: #a19b90;
+  --ink-muted: #6c675e;
 
-  --border-subtle: rgba(244, 242, 236, 0.08);
-  --border-strong: rgba(244, 242, 236, 0.16);
+  --border-subtle: rgba(234, 229, 220, 0.1);
+  --border-strong: rgba(234, 229, 220, 0.2);
 
-  /* Primary action: crisp warm ivory; editorial & artwork signals bring colour */
-  --action: #f4f2ec;
-  --action-fg: #06070b;
-  --action-hover: #ffffff;
+  /* Primary action: Noctra bone ivory */
+  --action: #eae5dc;
+  --action-fg: #111110;
+  --action-hover: #f5f1ea;
 
-  /* Editorial cobalt accent & fallback cover tone */
-  --accent-default: #6d8cff;
-  --accent-fg: #06070b;
-  --accent-soft: rgba(109, 140, 255, 0.14);
-  --accent-danger: #ef7579;
-  --accent-danger-fg: #18090a;
-  --accent-focus: #9cb2ff;
+  /* Warm parchment-sand editorial accent */
+  --accent-default: #c8b89a;
+  --accent-fg: #111110;
+  --accent-soft: rgba(200, 184, 154, 0.14);
+  --accent-danger: #d9787b;
+  --accent-danger-fg: #1a0c0d;
+  --accent-focus: #d8ccb4;
 
-  /* Shelf spectrum: one clear hue per shelf */
-  --st-watching: #7ab3ff;
-  --st-reading: #5cd4c8;
-  --st-completed: #6ee09e;
-  --st-on_hold: #f0bf63;
-  --st-dropped: #ef7f83;
-  --st-planned: #b49cff;
+  /* Muted mineral shelf tones */
+  --st-watching: #7d9ec4;
+  --st-reading: #6aa9a0;
+  --st-completed: #73ad84;
+  --st-on_hold: #c9a25e;
+  --st-dropped: #c46e71;
+  --st-planned: #9b8ec4;
 
-  --shadow-pop: 0 28px 70px -14px rgba(0, 0, 0, 0.72), 0 0 0 1px var(--border-subtle);
-  --bar-neutral: rgba(245, 244, 240, 0.78);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 12px 28px -14px rgba(0, 0, 0, 0.78);
+  --shadow-inset: inset 0 1.5px 3px rgba(0, 0, 0, 0.7), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 5px -1px rgba(0, 0, 0, 0.55);
+  --shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 2px 8px -2px rgba(0, 0, 0, 0.55);
+  --shadow-pop: 0 28px 64px -16px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--border-subtle);
+  --bar-neutral: rgba(234, 229, 220, 0.76);
 
   /* shadcn bridge */
   --background: var(--bg-canvas);
@@ -79,40 +85,46 @@
 }
 
 html.light {
-  --bg-canvas: #f6f4ef;
-  --bg-surface: #ffffff;
-  --bg-elevated: #eceae3;
-  --bg-interactive: #dfddd5;
-  --bg-scrim: rgba(14, 15, 22, 0.56);
-  --bg-glass: rgba(246, 244, 239, 0.88);
+  /* Tactile ceramic light studio */
+  --bg-canvas: #e9e9e5;
+  --bg-surface: #f4f4f0;
+  --bg-elevated: #ecece8;
+  --bg-interactive: #fbfbfa;
+  --bg-recessed: #dbdbd5;
+  --bg-scrim: rgba(20, 20, 18, 0.52);
+  --bg-glass: rgba(233, 233, 229, 0.9);
 
-  --ink-primary: #12131a;
-  --ink-secondary: #4a4f63;
-  --ink-muted: #686d82;
+  --ink-primary: #171715;
+  --ink-secondary: #53524c;
+  --ink-muted: #78766e;
 
-  --border-subtle: rgba(18, 19, 26, 0.09);
-  --border-strong: rgba(18, 19, 26, 0.2);
+  --border-subtle: rgba(23, 23, 21, 0.1);
+  --border-strong: rgba(23, 23, 21, 0.2);
 
-  --action: #12131a;
-  --action-fg: #f6f4ef;
+  --action: #1c1c1a;
+  --action-fg: #f4f4f0;
   --action-hover: #000000;
 
-  --accent-default: #3548c9;
+  --accent-default: #2d64d8;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(53, 72, 201, 0.11);
-  --accent-danger: #c53b3f;
+  --accent-soft: rgba(45, 100, 216, 0.12);
+  --accent-danger: #bf3b3f;
   --accent-danger-fg: #ffffff;
-  --accent-focus: #3548c9;
+  --accent-focus: #2d64d8;
 
-  --st-watching: #295ed4;
-  --st-reading: #0d7e82;
-  --st-completed: #16804d;
-  --st-on_hold: #a26906;
-  --st-dropped: #c23f42;
-  --st-planned: #684cd1;
+  --st-watching: #2d599e;
+  --st-reading: #1f736b;
+  --st-completed: #266f46;
+  --st-on_hold: #9a6912;
+  --st-dropped: #b44347;
+  --st-planned: #63539d;
 
-  --shadow-pop: 0 24px 60px -16px rgba(17, 18, 34, 0.26), 0 0 0 1px var(--border-subtle);
-  --bar-neutral: rgba(17, 18, 24, 0.58);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 8px 20px -12px rgba(20, 20, 18, 0.18);
+  --shadow-inset: inset 0 1.5px 3px rgba(20, 20, 18, 0.16), inset 0 -1px 0 rgba(255, 255, 255, 0.84);
+  --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 4px -1px rgba(20, 20, 18, 0.14);
+  --shadow-primary: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 3px 8px -2px rgba(20, 20, 18, 0.28);
+  --shadow-pop: 0 22px 52px -16px rgba(20, 20, 18, 0.28), 0 0 0 1px var(--border-subtle);
+  --bar-neutral: rgba(23, 23, 21, 0.62);
   color-scheme: light;
 }
 
@@ -162,6 +174,10 @@ html.light {
   font-family: var(--font-display);
   letter-spacing: -0.025em;
 }
+.font-editorial {
+  font-family: var(--font-editorial);
+  letter-spacing: -0.015em;
+}
 .num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
@@ -170,12 +186,36 @@ html.light {
   text-wrap: balance;
 }
 
+/* Tactile physical surface language */
+.av-tactile-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+.av-recessed {
+  background: var(--bg-recessed);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-inset);
+}
+.av-keycap {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-control);
+}
+
+/* Subtle film grain over nocturnal spotlight canvases */
+.av-grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  opacity: 0.045;
+  mix-blend-mode: overlay;
+}
+
 /* Cover-driven colour: --cover is set inline from the entry's accent */
 html.light .cover-tone {
-  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 78%, #15192a);
+  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 72%, #171715);
 }
 html:not(.light) .cover-tone {
-  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 78%, white);
+  --tone: color-mix(in oklab, var(--cover, var(--accent-default)) 58%, #eae5dc);
 }
 
 .av-fill {
@@ -216,21 +256,21 @@ html:not(.light) .cover-tone {
   height: 20px;
   width: 20px;
   border-radius: 9999px;
-  background: var(--tone, var(--accent-default));
-  border: 2.5px solid var(--bg-surface);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), 0 0 0 1px color-mix(in oklab, var(--tone, var(--accent-default)) 45%, transparent);
+  background: var(--action);
+  border: 2px solid var(--bg-surface);
+  box-shadow: var(--shadow-control);
   transition: transform 140ms var(--ease-out), opacity 140ms ease, box-shadow 140ms ease;
 }
 .av-range[data-unrated="true"]::-webkit-slider-thumb {
   background: var(--ink-muted);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
 }
 .av-range:hover::-webkit-slider-thumb,
 .av-range:active::-webkit-slider-thumb {
-  transform: scale(1.12);
+  transform: scale(1.1);
 }
 .av-range:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--accent-focus), 0 2px 8px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 0 0 3px var(--accent-focus), var(--shadow-control);
 }
 .av-range::-moz-range-track {
   height: 20px;
@@ -240,9 +280,9 @@ html:not(.light) .cover-tone {
   height: 20px;
   width: 20px;
   border-radius: 9999px;
-  background: var(--tone, var(--accent-default));
-  border: 2.5px solid var(--bg-surface);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), 0 0 0 1px color-mix(in oklab, var(--tone, var(--accent-default)) 45%, transparent);
+  background: var(--action);
+  border: 2px solid var(--bg-surface);
+  box-shadow: var(--shadow-control);
   transition: transform 140ms var(--ease-out), opacity 140ms ease, box-shadow 140ms ease;
 }
 .av-range[data-unrated="true"]::-moz-range-thumb {

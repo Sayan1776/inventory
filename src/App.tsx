@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
-import { CalendarDays, Moon, Plus, Search, Settings, Sun, X } from "lucide-react";
+import { Moon, Plus, Search, Settings, Sun, X } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
-import { ContinueHero } from "@/components/ContinueHero";
 import { EntryDetailDrawer } from "@/components/EntryDetailDrawer";
 import { EntryFormDialog } from "@/components/EntryFormDialog";
 import { AniVaultView } from "@/components/AniVaultView";
-import { LibraryPulse } from "@/components/LibraryPulse";
 import { LibraryView, type GridDensity } from "@/components/LibraryView";
 import { POSTER_GRID, PosterCard } from "@/components/PosterCard";
-import { Rail, RailItem } from "@/components/Rail";
 import { SettingsDialog } from "@/components/SettingsDialog";
+import { VaultOverview } from "@/components/VaultOverview";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { Input } from "@/components/ui/input";
@@ -60,21 +58,18 @@ const VIEW_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
 
 function HomeSkeleton() {
   return (
-    <div className="space-y-10" aria-busy="true" aria-label="Loading your library">
-      <div className="av-skeleton h-[430px] w-full sm:h-[490px]" />
-      <div className="mx-auto max-w-[1360px] space-y-10 px-4 sm:px-6 lg:px-10">
-        <div className="av-skeleton h-[76px] rounded-[var(--r-xl)]" />
-        <div className="space-y-4">
-          <div className="av-skeleton h-6 w-44 rounded-full" />
-          <div className="flex gap-4 overflow-hidden">
-            {Array.from({ length: 7 }).map((_, i) => (
-              <div key={i} className="w-[140px] shrink-0 space-y-2.5 sm:w-[164px] lg:w-[176px]">
-                <div className="av-skeleton aspect-[2/3] rounded-[14px]" />
-                <div className="av-skeleton h-3.5 w-3/4 rounded-full" />
-              </div>
-            ))}
+    <div className="space-y-8" aria-busy="true" aria-label="Loading your library">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
+        <div className="av-skeleton h-[340px] rounded-[var(--r-xl)]" />
+        <div className="av-skeleton h-[340px] rounded-[var(--r-xl)]" />
+      </div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className="space-y-2.5">
+            <div className="av-skeleton aspect-[2/3] rounded-[var(--r-md)]" />
+            <div className="av-skeleton h-3.5 w-3/4 rounded-[var(--r-sm)]" />
           </div>
-        </div>
+        ))}
       </div>
     </div>
   );
@@ -181,7 +176,7 @@ export function App() {
     root.classList.add(resolvedTheme);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", resolvedTheme === "dark" ? "#08090d" : "#f3f3ef");
+      meta.setAttribute("content", resolvedTheme === "dark" ? "#111110" : "#e9e9e5");
     }
   }, [resolvedTheme]);
 
@@ -668,7 +663,7 @@ export function App() {
         coverImage: media.coverImage || undefined,
         bannerImage: media.bannerImage,
         accentColor: media.accentColor,
-        anilistId: media.anilistId,
+        anilistId: media.anilistId || undefined,
         anilistUrl: media.anilistUrl,
         isSample: false,
       });
@@ -755,12 +750,12 @@ export function App() {
       onClick={handleToggleTheme}
       data-testid="theme-toggle-btn"
       aria-label={resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-      className="h-8 w-8 rounded-full sm:h-9 sm:w-9"
+      className="h-8 w-8"
     >
       {resolvedTheme === "dark" ? (
-        <Sun className="h-4 w-4 sm:h-[17px] sm:w-[17px]" />
+        <Sun className="h-4 w-4" />
       ) : (
-        <Moon className="h-4 w-4 sm:h-[17px] sm:w-[17px]" />
+        <Moon className="h-4 w-4" />
       )}
     </Button>
   );
@@ -772,151 +767,51 @@ export function App() {
     { id: "reading", label: "Reading" },
   ];
 
+  const isSubShelf =
+    activeSection === "planned" ||
+    activeSection === "on_hold" ||
+    activeSection === "completed" ||
+    activeSection === "dropped";
+
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-        {/* Row 1: Clean Brand Anchor Left · Bold Masthead Center · Search & Actions Right */}
-        <div className="mx-auto grid max-w-[1360px] grid-cols-2 items-center gap-x-2 gap-y-2 px-4 pt-2.5 pb-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-4 sm:px-6 sm:pt-3 lg:px-10">
-          {/* Left wing: BrandMark alone */}
-          <div className="order-1 flex items-center gap-2.5 justify-self-start">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)] lg:flex">
+      {/* ================= DESKTOP ARCHITECTURAL SIDEBAR RAIL ================= */}
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-[236px] lg:shrink-0 lg:flex-col lg:border-r lg:border-[var(--border-subtle)] lg:bg-[var(--bg-surface)] xl:w-[258px]">
+        {/* Rail Header */}
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-5 py-4">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => handleSelectAniVault("schedule")}
               className="flex shrink-0 cursor-pointer items-center rounded-[var(--r-md)] transition-opacity hover:opacity-85"
               aria-label="AniVault home"
             >
-              <BrandMark className="h-7 w-7 sm:h-8 sm:w-8" />
+              <BrandMark className="h-7 w-7" />
             </button>
-            <span
-              className="hidden h-2 w-2 rounded-full xl:inline-block"
-              style={{
-                background: backendConnected ? "var(--st-completed)" : "var(--st-watching)",
-              }}
-              title={
-                backendConnected
-                  ? "Connected to local db.json server"
-                  : isNativeApp()
-                    ? "Saved natively on this device"
-                    : "Saved on this device"
-              }
-            />
-          </div>
-
-          {/* Centerpiece: Bold Main Header Switcher */}
-          <nav
-            role="tablist"
-            aria-label="Main workspaces"
-            className="order-3 col-span-2 flex items-center justify-center gap-5 justify-self-center sm:order-2 sm:col-span-1 sm:gap-6"
-          >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={realm === "anivault"}
-              data-testid="realm-anivault-btn"
-              onClick={() => handleSelectRealm("anivault")}
-              className={cn(
-                "font-display relative flex shrink-0 cursor-pointer flex-col items-center px-1 pb-2 pt-0.5 text-[22px] font-bold leading-none tracking-[-0.04em] transition-colors sm:text-[26px] lg:text-[28px]",
-                realm === "anivault"
-                  ? "text-[var(--ink-primary)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
-              )}
-            >
-              <span>AniVault</span>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "mt-1.5 h-[2.5px] w-5 rounded-full transition-opacity duration-200",
-                  realm === "anivault"
-                    ? "bg-[var(--accent-default)] opacity-100"
-                    : "opacity-0"
-                )}
-              />
-            </button>
-
-            <span
-              aria-hidden="true"
-              className="mb-2 h-4 w-px shrink-0 bg-[var(--border-strong)] sm:h-5"
-            />
-
-            <button
-              type="button"
-              role="tab"
-              aria-selected={realm === "my_vault"}
-              data-testid="realm-myvault-btn"
-              onClick={() => handleSelectRealm("my_vault")}
-              className={cn(
-                "font-display relative flex shrink-0 cursor-pointer flex-col items-center px-1 pb-2 pt-0.5 text-[22px] font-bold leading-none tracking-[-0.04em] transition-colors sm:text-[26px] lg:text-[28px]",
-                realm === "my_vault"
-                  ? "text-[var(--ink-primary)]"
-                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
-              )}
-            >
-              <span className="inline-flex items-baseline gap-1.5">
-                <span>My-Vault</span>
+            <div className="min-w-0">
+              <span className="font-display block text-[15px] font-bold leading-none tracking-[-0.03em] text-[var(--ink-primary)]">
+                AniVault
+              </span>
+              <span className="mt-1 flex items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
                 <span
-                  className={cn(
-                    "num font-sans text-[11.5px] font-semibold tracking-normal",
-                    realm === "my_vault" ? "text-[var(--ink-secondary)]" : "text-[var(--ink-muted)]"
-                  )}
-                >
-                  {counts.library}
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-[1px]"
+                  style={{
+                    background: backendConnected ? "var(--st-completed)" : "var(--st-watching)",
+                  }}
+                />
+                <span>
+                  {backendConnected
+                    ? "Local server"
+                    : isNativeApp()
+                      ? "Device vault"
+                      : "Local vault"}
                 </span>
               </span>
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "mt-1.5 h-[2.5px] w-5 rounded-full transition-opacity duration-200",
-                  realm === "my_vault"
-                    ? "bg-[var(--accent-default)] opacity-100"
-                    : "opacity-0"
-                )}
-              />
-            </button>
-          </nav>
-
-          {/* Right wing: Search · Theme · Settings · Add */}
-          <div className="order-2 flex shrink-0 items-center justify-end gap-1.5 justify-self-end sm:order-3 sm:gap-2">
-            <div className="relative hidden xl:block xl:w-[210px]">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
-              <Input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
-                aria-label={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
-                data-testid="global-search-input"
-                className="h-9 rounded-full bg-[var(--bg-surface)] pl-9 pr-8 text-[13px] [&::-webkit-search-cancel-button]:hidden"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              ) : (
-                <kbd
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-2.5 top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)]"
-                >
-                  /
-                </kbd>
-              )}
             </div>
+          </div>
 
-            <Button
-              type="button"
-              variant={mobileSearchOpen || Boolean(searchQuery) ? "default" : "secondary"}
-              size="icon"
-              onClick={() => setMobileSearchOpen((prev) => !prev)}
-              aria-label="Toggle search"
-              className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9 xl:hidden"
-            >
-              <Search className="h-4 w-4" />
-            </Button>
+          <div className="flex items-center gap-1.5">
             {themeToggleButton}
             <Button
               type="button"
@@ -925,36 +820,78 @@ export function App() {
               onClick={() => setSettingsOpen(true)}
               data-testid="settings-btn"
               aria-label="Settings and backup"
-              className="h-8 w-8 rounded-full sm:h-9 sm:w-9"
+              className="h-8 w-8"
             >
-              <Settings className="h-4 w-4 sm:h-[17px] sm:w-[17px]" />
-            </Button>
-            <Button
-              type="button"
-              onClick={openAdd}
-              data-testid="add-title-btn"
-              className="hidden h-9 rounded-full pl-3.5 pr-4 sm:inline-flex"
-            >
-              <Plus className="h-4 w-4" strokeWidth={2.5} />
-              <span>Add title</span>
+              <Settings className="h-4 w-4" />
             </Button>
           </div>
         </div>
 
-        {/* Row 2: Modern Floating Centered Section Capsule */}
-        <div className="mx-auto max-w-[1360px] px-3 pb-2.5 pt-0.5 sm:px-6 lg:px-10">
-          {realm === "anivault" ? (
-            <nav
-              aria-label="AniVault sections"
-              className="scrollbar-none mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 p-1"
+        {/* Rail Search */}
+        <div className="border-b border-[var(--border-subtle)] px-4 py-3.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+            <Input
+              ref={searchInputRef}
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+              aria-label={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+              data-testid="global-search-input"
+              className="h-9 rounded-[var(--r-md)] bg-[var(--bg-recessed)] pl-9 pr-8 text-[13px] [&::-webkit-search-cancel-button]:hidden"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--r-sm)] text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <kbd
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2.5 top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-[var(--border-strong)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)]"
+              >
+                /
+              </kbd>
+            )}
+          </div>
+        </div>
+
+        {/* Vertical Monumental Realm Index */}
+        <div className="flex-1 space-y-6 overflow-y-auto px-4 py-5">
+          {/* Realm 1: AniVault */}
+          <section aria-label="AniVault navigation" className="space-y-2">
+            <button
+              type="button"
+              data-testid="realm-anivault-btn"
+              onClick={() => handleSelectRealm("anivault")}
+              className={cn(
+                "font-display flex w-full cursor-pointer items-baseline justify-between px-2 py-1 text-left text-[22px] font-bold leading-none tracking-[-0.04em] transition-colors",
+                realm === "anivault"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+              )}
             >
+              <span>AniVault</span>
+              {realm === "anivault" && (
+                <span className="font-editorial text-[13px] italic font-normal text-[var(--ink-secondary)]">
+                  Explore
+                </span>
+              )}
+            </button>
+
+            <nav aria-label="AniVault sections" className="space-y-1">
               {(
                 [
-                  { id: "schedule", label: "Schedule" },
-                  { id: "recommendations", label: "Recommendations" },
+                  { id: "schedule", label: "Schedule", index: "01" },
+                  { id: "recommendations", label: "Recommendations", index: "02" },
                 ] as const
               ).map((item) => {
-                const active = aniVaultTab === item.id;
+                const active = realm === "anivault" && aniVaultTab === item.id;
                 return (
                   <button
                     key={item.id}
@@ -963,44 +900,50 @@ export function App() {
                     aria-current={active ? "page" : undefined}
                     onClick={() => handleSelectAniVault(item.id)}
                     className={cn(
-                      "inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 text-[13px] font-medium transition-colors",
+                      "flex h-9 w-full cursor-pointer items-center justify-between rounded-[var(--r-sm)] border px-2.5 text-[13px] font-medium transition-all",
                       active
-                        ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)] ring-1 ring-white/10"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        ? "av-keycap border-[var(--border-strong)] text-[var(--ink-primary)]"
+                        : "border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
                     )}
                   >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 rounded-full bg-[var(--accent-default)]"
-                      />
-                    )}
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5">
+                      <span className="num text-[11px] text-[var(--ink-muted)]">{item.index}</span>
+                      <span>{item.label}</span>
+                    </span>
                   </button>
                 );
               })}
             </nav>
-          ) : (
-            <nav
-              aria-label="My-Vault sections"
-              className="scrollbar-none mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 p-1"
+          </section>
+
+          <div className="border-t border-[var(--border-subtle)]" />
+
+          {/* Realm 2: My-Vault */}
+          <section aria-label="My-Vault navigation" className="space-y-2">
+            <button
+              type="button"
+              data-testid="realm-myvault-btn"
+              onClick={() => handleSelectRealm("my_vault")}
+              className={cn(
+                "font-display flex w-full cursor-pointer items-baseline justify-between px-2 py-1 text-left text-[22px] font-bold leading-none tracking-[-0.04em] transition-colors",
+                realm === "my_vault"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+              )}
             >
-              {NAV_PILLS.map((item) => {
-                const isSubShelf =
-                  activeSection === "planned" ||
-                  activeSection === "on_hold" ||
-                  activeSection === "completed" ||
-                  activeSection === "dropped";
+              <span>My-Vault</span>
+              <span className="num font-sans text-[12px] font-semibold tracking-normal text-[var(--ink-muted)]">
+                {counts.library}
+              </span>
+            </button>
+
+            <nav aria-label="My-Vault sections" className="space-y-1">
+              {NAV_PILLS.map((item, idx) => {
                 const active =
-                  item.id === "library"
+                  realm === "my_vault" &&
+                  (item.id === "library"
                     ? activeSection === "library" || isSubShelf
-                    : activeSection === item.id;
-                const dotColor =
-                  item.id === "watching"
-                    ? "var(--st-watching)"
-                    : item.id === "reading"
-                      ? "var(--st-reading)"
-                      : "var(--accent-default)";
+                    : activeSection === item.id);
                 return (
                   <button
                     key={item.id}
@@ -1009,20 +952,18 @@ export function App() {
                     aria-current={active ? "page" : undefined}
                     onClick={() => handleSelectSection(item.id)}
                     className={cn(
-                      "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium transition-colors sm:px-3.5 sm:text-[13px]",
+                      "flex h-9 w-full cursor-pointer items-center justify-between rounded-[var(--r-sm)] border px-2.5 text-[13px] font-medium transition-all",
                       active
-                        ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)] ring-1 ring-white/10"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        ? "av-keycap border-[var(--border-strong)] text-[var(--ink-primary)]"
+                        : "border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
                     )}
                   >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 rounded-full"
-                        style={{ background: dotColor }}
-                      />
-                    )}
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5">
+                      <span className="num text-[11px] text-[var(--ink-muted)]">
+                        {String(idx + 1).padStart(2, "0")}
+                      </span>
+                      <span>{item.label}</span>
+                    </span>
                     {item.id !== "overview" && (
                       <span
                         className={cn(
@@ -1037,231 +978,277 @@ export function App() {
                 );
               })}
             </nav>
-          )}
+          </section>
         </div>
 
-        {(mobileSearchOpen || Boolean(searchQuery)) && (
-          <div className="border-t border-[var(--border-subtle)] px-3 py-2 xl:hidden">
-            <div className="relative mx-auto max-w-[460px]">
-              <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
-              <Input
-                type="search"
-                autoFocus={mobileSearchOpen}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
-                aria-label={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
-                className="h-9 rounded-full bg-[var(--bg-surface)] pl-10 pr-10 text-[13.5px] [&::-webkit-search-cancel-button]:hidden"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-2 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+        {/* Rail Action Footer */}
+        <div className="space-y-3 border-t border-[var(--border-subtle)] p-4">
+          <Button
+            type="button"
+            onClick={openAdd}
+            data-testid="add-title-btn"
+            className="h-10 w-full justify-center"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.5} />
+            <span>Add title</span>
+          </Button>
+          <a
+            href="https://anilist.co"
+            target="_blank"
+            rel="noreferrer"
+            className="block text-center text-[11.5px] text-[var(--ink-muted)] transition-colors hover:text-[var(--ink-primary)]"
+          >
+            Metadata from AniList
+          </a>
+        </div>
+      </aside>
+
+      {/* ================= RIGHT WORKSPACE COLUMN ================= */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Mobile & Tablet Top Utility Shelf (< lg) */}
+        <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+            <button
+              type="button"
+              onClick={() => handleSelectAniVault("schedule")}
+              className="flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] transition-opacity hover:opacity-85"
+              aria-label="AniVault home"
+            >
+              <BrandMark className="h-7 w-7" />
+              <span className="flex items-center gap-1.5 text-[12px] font-medium text-[var(--ink-muted)]">
+                <span
+                  aria-hidden="true"
+                  className="h-1.5 w-1.5 rounded-[1px]"
+                  style={{
+                    background: backendConnected ? "var(--st-completed)" : "var(--st-watching)",
+                  }}
+                />
+                <span>
+                  {backendConnected
+                    ? "Local"
+                    : isNativeApp()
+                      ? "Device"
+                      : "Vault"}
+                </span>
+              </span>
+            </button>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant={mobileSearchOpen || Boolean(searchQuery) ? "default" : "secondary"}
+                size="icon"
+                onClick={() => setMobileSearchOpen((prev) => !prev)}
+                aria-label="Toggle search"
+                className="h-8 w-8"
+              >
+                <Search className="h-4 w-4" />
+              </Button>
+              {themeToggleButton}
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="Settings and backup"
+                className="h-8 w-8"
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
             </div>
           </div>
-        )}
-      </header>
 
-      <main className="w-full flex-1 pb-24 sm:pb-12">
-        <div
-          key={
-            loading
-              ? "loading"
-              : realm === "anivault"
-                ? `anivault-${aniVaultTab}`
-                : activeSection === "overview" && searchQuery.trim()
-                  ? "overview-search"
-                  : `vault-${activeSection}`
-          }
-          className="av-screen-enter"
-        >
-          {loading ? (
-            <HomeSkeleton />
-          ) : realm === "anivault" ? (
-            <AniVaultView
-              entries={entries}
-              tab={aniVaultTab}
-              searchQuery={searchQuery}
-              onClearSearch={() => setSearchQuery("")}
-              onOpenDetail={handleOpenDetail}
-              onIncrement={handleIncrement}
-              onQuickPlan={handleQuickPlan}
-              onOpenAddWithPrefill={handleOpenAddWithPrefill}
-            />
-          ) : activeSection === "overview" ? (
-            searchQuery.trim() ? (
-              <section className="mx-auto max-w-[1360px] space-y-6 px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
-                <div className="flex items-center justify-between gap-3">
-                  <h1 className="font-display text-[28px] font-semibold head-balance">
-                    {overviewSearchMatches.length}{" "}
-                    {overviewSearchMatches.length === 1 ? "result" : "results"} for &ldquo;{searchQuery.trim()}&rdquo;
-                  </h1>
-                  <Button variant="ghost" size="sm" onClick={() => setSearchQuery("")}>
-                    Clear search
-                  </Button>
-                </div>
-                {overviewSearchMatches.length === 0 ? (
-                  <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-6 py-14 text-center">
-                    <p className="font-display text-[20px] font-semibold">Nothing in your vault matches</p>
-                    <p className="mx-auto mt-1.5 max-w-sm text-[14px] text-[var(--ink-secondary)]">
-                      Check the spelling, or add it from AniList.
-                    </p>
-                    <Button className="mt-5" onClick={openAdd}>
-                      <Plus className="h-4 w-4" />
-                      <span>Add title</span>
+          {(mobileSearchOpen || Boolean(searchQuery)) && (
+            <div className="border-t border-[var(--border-subtle)] px-4 py-2.5 sm:px-6">
+              <div className="relative mx-auto max-w-[460px]">
+                <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+                <Input
+                  type="search"
+                  autoFocus={mobileSearchOpen}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+                  aria-label={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+                  className="h-9 rounded-[var(--r-md)] bg-[var(--bg-recessed)] pl-10 pr-10 text-[13.5px] [&::-webkit-search-cancel-button]:hidden"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search"
+                    className="absolute right-2 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-[var(--r-sm)] text-[var(--ink-muted)]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* Dropped Stylized Realm Masthead (< lg) */}
+        <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] lg:hidden">
+          <nav
+            role="tablist"
+            aria-label="Main workspaces"
+            className="mx-auto flex max-w-[1180px] items-baseline justify-center gap-3.5 px-3.5 pt-4 pb-3 sm:gap-7 sm:px-6 sm:pt-6 sm:pb-4"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realm === "anivault"}
+              data-testid="mobile-realm-anivault-btn"
+              onClick={() => handleSelectRealm("anivault")}
+              className={cn(
+                "group inline-flex shrink-0 cursor-pointer flex-col items-start transition-all duration-200 active:scale-[0.98]",
+                realm === "anivault"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] opacity-55 hover:opacity-85"
+              )}
+            >
+              <span className="font-display text-[clamp(1.65rem,7.2vw,2.25rem)] font-bold leading-none tracking-[-0.045em]">
+                AniVault
+              </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-1.5 h-[2.5px] w-full origin-left transition-all duration-200 sm:mt-2",
+                  realm === "anivault"
+                    ? "scale-x-100 bg-[var(--ink-primary)] opacity-100"
+                    : "scale-x-50 bg-[var(--ink-muted)] opacity-0 group-hover:opacity-40"
+                )}
+              />
+            </button>
+
+            <span
+              aria-hidden="true"
+              className="font-editorial shrink-0 select-none text-[clamp(1.5rem,6.5vw,2.1rem)] italic leading-none text-[var(--border-strong)]"
+            >
+              /
+            </span>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realm === "my_vault"}
+              data-testid="mobile-realm-myvault-btn"
+              onClick={() => handleSelectRealm("my_vault")}
+              className={cn(
+                "group inline-flex shrink-0 cursor-pointer flex-col items-start transition-all duration-200 active:scale-[0.98]",
+                realm === "my_vault"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] opacity-55 hover:opacity-85"
+              )}
+            >
+              <span className="font-display inline-flex items-start text-[clamp(1.65rem,7.2vw,2.25rem)] font-bold leading-none tracking-[-0.045em]">
+                <span>My-Vault</span>
+                <sup
+                  className={cn(
+                    "num ml-1 font-sans text-[11px] font-semibold leading-none tracking-normal sm:text-[12px]",
+                    realm === "my_vault" ? "text-[var(--ink-secondary)]" : "text-[var(--ink-muted)]"
+                  )}
+                >
+                  {counts.library}
+                </sup>
+              </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-1.5 h-[2.5px] w-full origin-left transition-all duration-200 sm:mt-2",
+                  realm === "my_vault"
+                    ? "scale-x-100 bg-[var(--ink-primary)] opacity-100"
+                    : "scale-x-50 bg-[var(--ink-muted)] opacity-0 group-hover:opacity-40"
+                )}
+              />
+            </button>
+          </nav>
+        </div>
+
+        <main className="w-full flex-1 pb-24 lg:pb-12">
+          <div
+            key={
+              loading
+                ? "loading"
+                : realm === "anivault"
+                  ? `anivault-${aniVaultTab}`
+                  : activeSection === "overview" && searchQuery.trim()
+                    ? "overview-search"
+                    : `vault-${activeSection}`
+            }
+            className="av-screen-enter mx-auto max-w-[1180px] px-3.5 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8 xl:px-10"
+          >
+            {loading ? (
+              <HomeSkeleton />
+            ) : realm === "anivault" ? (
+              <AniVaultView
+                entries={entries}
+                tab={aniVaultTab}
+                searchQuery={searchQuery}
+                onClearSearch={() => setSearchQuery("")}
+                onOpenDetail={handleOpenDetail}
+                onIncrement={handleIncrement}
+                onQuickPlan={handleQuickPlan}
+                onOpenAddWithPrefill={handleOpenAddWithPrefill}
+              />
+            ) : activeSection === "overview" ? (
+              searchQuery.trim() ? (
+                <section className="space-y-6">
+                  <div className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
+                    <h1 className="font-display text-[26px] font-semibold head-balance">
+                      {overviewSearchMatches.length}{" "}
+                      {overviewSearchMatches.length === 1 ? "result" : "results"} for &ldquo;{searchQuery.trim()}&rdquo;
+                    </h1>
+                    <Button variant="secondary" size="sm" onClick={() => setSearchQuery("")}>
+                      Clear search
                     </Button>
                   </div>
-                ) : (
-                  <div className={POSTER_GRID}>
-                    {overviewSearchMatches.map((entry) => (
-                      <PosterCard
-                        key={entry.id}
-                        entry={entry}
-                        onOpenDetail={handleOpenDetail}
-                        onIncrement={handleIncrement}
-                        showStatusSubline
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            ) : (
-              <div>
-                <ContinueHero
+                  {overviewSearchMatches.length === 0 ? (
+                    <div className="av-recessed rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-6 py-14 text-center">
+                      <p className="font-display text-[20px] font-semibold">Nothing in your vault matches</p>
+                      <p className="mx-auto mt-1.5 max-w-sm text-[14px] text-[var(--ink-secondary)]">
+                        Check the spelling, or add it from AniList.
+                      </p>
+                      <Button className="mt-5" onClick={openAdd}>
+                        <Plus className="h-4 w-4" />
+                        <span>Add title</span>
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className={POSTER_GRID}>
+                      {overviewSearchMatches.map((entry, idx) => (
+                        <PosterCard
+                          key={entry.id}
+                          entry={entry}
+                          indexLabel={String(idx + 1).padStart(2, "0")}
+                          onOpenDetail={handleOpenDetail}
+                          onIncrement={handleIncrement}
+                          showStatusSubline
+                        />
+                      ))}
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <VaultOverview
+                  entries={entries}
                   heroEntry={heroEntry}
-                  candidates={spotlightCandidates}
+                  spotlightCandidates={spotlightCandidates}
+                  counts={counts}
+                  averageRating={averageRating}
+                  droppingToday={droppingToday}
+                  alsoInProgress={alsoInProgress}
+                  pausedOrPlanned={pausedOrPlanned}
+                  recentlyCompleted={recentlyCompleted}
                   onSelectHero={(item) => setSpotlightEntryId(item.id)}
-                  onLog={handleIncrement}
+                  onSelectSection={handleSelectSection}
+                  onGoLibraryShelf={goLibrary}
+                  onOpenSchedule={() => handleSelectAniVault("schedule")}
                   onOpenDetail={handleOpenDetail}
+                  onIncrement={handleIncrement}
                   onAdd={openAdd}
                 />
-
-                <div className="mx-auto max-w-[1360px] space-y-11 px-4 pt-8 sm:px-6 lg:px-10 lg:pt-10">
-                  {entries.length > 0 && (
-                    <LibraryPulse counts={counts} averageRating={averageRating} onSelect={handleSelectSection} />
-                  )}
-
-                  {droppingToday.length > 0 && (
-                    <section className="space-y-3" aria-label="Dropping today">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <h2 className="flex items-center gap-2 font-display text-[20px] font-semibold text-[var(--ink-primary)]">
-                          <CalendarDays className="h-4.5 w-4.5 text-[var(--accent-default)]" />
-                          <span>Dropping today</span>
-                          <span className="num text-[14px] font-medium text-[var(--ink-muted)]">
-                            {droppingToday.length}
-                          </span>
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectAniVault("schedule")}
-                          className="cursor-pointer rounded-[var(--r-sm)] px-2 py-1 text-[13px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
-                        >
-                          Open in AniVault
-                        </button>
-                      </div>
-                      <div className="scrollbar-none -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
-                        {droppingToday.map(({ key, entry, subtitle }) => (
-                          <button
-                            key={key}
-                            type="button"
-                            onClick={() => handleOpenDetail(entry)}
-                            className="flex min-w-[230px] max-w-[280px] shrink-0 cursor-pointer items-center gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
-                          >
-                            <div className="h-12 w-9 shrink-0 overflow-hidden rounded-[6px] bg-[var(--bg-interactive)]">
-                              {entry.coverImage ? (
-                                <img
-                                  src={entry.coverImage}
-                                  alt=""
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="font-display flex h-full w-full items-center justify-center text-[13px] font-semibold">
-                                  {entry.title.slice(0, 1).toUpperCase()}
-                                </div>
-                              )}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                                {entry.title}
-                              </div>
-                              <div className="truncate text-[12px] font-medium text-[var(--accent-default)]">
-                                {subtitle}
-                              </div>
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  )}
-
-                  {alsoInProgress.length > 0 && (
-                    <Rail
-                      title="Jump back in"
-                      count={alsoInProgress.length}
-                      actionLabel="See all"
-                      onAction={() => goLibrary("in_progress")}
-                    >
-                      {alsoInProgress.map((entry) => (
-                        <RailItem key={entry.id}>
-                          <PosterCard
-                            entry={entry}
-                            onOpenDetail={handleOpenDetail}
-                            onIncrement={handleIncrement}
-                          />
-                        </RailItem>
-                      ))}
-                    </Rail>
-                  )}
-
-                  {pausedOrPlanned.length > 0 && (
-                    <Rail
-                      title="Up next"
-                      count={pausedOrPlanned.length}
-                      actionLabel="See planned"
-                      onAction={() => handleSelectSection("planned")}
-                    >
-                      {pausedOrPlanned.map((entry) => (
-                        <RailItem key={entry.id}>
-                          <PosterCard
-                            entry={entry}
-                            onOpenDetail={handleOpenDetail}
-                            onIncrement={handleIncrement}
-                            showStatusSubline
-                          />
-                        </RailItem>
-                      ))}
-                    </Rail>
-                  )}
-
-                  {recentlyCompleted.length > 0 && (
-                    <Rail
-                      title="Recently finished"
-                      count={counts.completed}
-                      actionLabel="See completed"
-                      onAction={() => handleSelectSection("completed")}
-                    >
-                      {recentlyCompleted.map((entry) => (
-                        <RailItem key={entry.id}>
-                          <PosterCard
-                            entry={entry}
-                            onOpenDetail={handleOpenDetail}
-                            onIncrement={handleIncrement}
-                          />
-                        </RailItem>
-                      ))}
-                    </Rail>
-                  )}
-                </div>
-              </div>
-            )
-          ) : (
-            <div className="mx-auto max-w-[1360px] px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
+              )
+            ) : (
               <LibraryView
                 heading={VIEW_HEADERS[activeSection].title}
                 subheading={VIEW_HEADERS[activeSection].subtitle}
@@ -1293,23 +1280,19 @@ export function App() {
                 onIncrement={handleIncrement}
                 onOpenAdd={openAdd}
               />
-            </div>
-          )}
-        </div>
-      </main>
+            )}
+          </div>
+        </main>
+      </div>
 
-      <footer className="mx-auto w-full max-w-[1360px] px-4 pb-24 text-[12.5px] text-[var(--ink-muted)] sm:px-6 sm:pb-8 lg:px-10">
-        <a
-          href="https://anilist.co"
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-[4px] transition-colors hover:text-[var(--ink-primary)]"
-        >
-          Artwork and metadata from AniList
-        </a>
-      </footer>
-
-      <BottomNav onAdd={openAdd} />
+      <BottomNav
+        realm={realm}
+        aniVaultTab={aniVaultTab}
+        activeSection={activeSection}
+        onSelectAniVault={handleSelectAniVault}
+        onSelectSection={handleSelectSection}
+        onAdd={openAdd}
+      />
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 

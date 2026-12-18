@@ -126,6 +126,43 @@ const server = http.createServer(async (req, res) => {
   const pathname = url.pathname;
 
   try {
+    if (pathname.startsWith("/mangadex-api/") && req.method === "GET") {
+      const targetPath = pathname.slice("/mangadex-api".length) + url.search;
+      const upstream = await fetch(`https://api.mangadex.org${targetPath}`, {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "AniVault/2.0",
+        },
+      });
+      const text = await upstream.text();
+      res.writeHead(upstream.status, {
+        "Content-Type": upstream.headers.get("content-type") || "application/json; charset=utf-8",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store",
+      });
+      res.end(text);
+      return;
+    }
+
+    if (pathname.startsWith("/mangadex-covers/") && req.method === "GET") {
+      const targetPath = pathname.slice("/mangadex-covers".length);
+      const upstream = await fetch(`https://uploads.mangadex.org/covers${targetPath}`, {
+        headers: { "User-Agent": "AniVault/2.0" },
+      });
+      if (!upstream.ok) {
+        res.writeHead(upstream.status);
+        res.end();
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.writeHead(200, {
+        "Content-Type": upstream.headers.get("content-type") || "image/jpeg",
+        "Cache-Control": "public, max-age=86400",
+      });
+      res.end(buf);
+      return;
+    }
+
     if (pathname === "/api/health" && req.method === "GET") {
       const db = await readDb();
       sendJson(res, 200, {

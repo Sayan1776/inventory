@@ -35,10 +35,18 @@ import {
   type RecommendationItem,
 } from "@/lib/anilist";
 import { coverVars } from "@/lib/colors";
+import {
+  fetchLiveChapterDrops,
+  getImmediateReadTarget,
+  inferWeeklyReleaseInfo,
+  resolveMangaReadTarget,
+  type ChapterDropItem,
+  type ResolvedReadTarget,
+  type WeeklyReleaseInfo,
+} from "@/lib/readers";
 import { cn } from "@/lib/utils";
 import {
   CONTENT_TYPES,
-  getMangaReadUrl,
   getReleaseLabel,
   getWeekdayId,
   isReadableFormat,
@@ -146,6 +154,35 @@ function formatCountdown(unixSeconds: number): { text: string; aired: boolean } 
   return { text: `in ${days}d ${hrs % 24}h`, aired: false };
 }
 
+function ScheduleCoverThumb({
+  title,
+  coverImage,
+}: {
+  title: string;
+  coverImage?: string;
+}) {
+  const [broken, setBroken] = useState(false);
+
+  return (
+    <div className="h-14 w-10 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-interactive)] ring-1 ring-[var(--border-subtle)]">
+      {coverImage && !broken ? (
+        <img
+          src={coverImage}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={() => setBroken(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div className="font-display flex h-full w-full items-center justify-center text-[15px] font-semibold">
+          {title.slice(0, 1).toUpperCase()}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AniVaultView({
   entries,
   tab,
@@ -166,6 +203,11 @@ export function AniVaultView({
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [ongoingReading, setOngoingReading] = useState<AniListDiscoveryMedia[]>([]);
   const [readingFeedLoading, setReadingFeedLoading] = useState(false);
+  const [liveDrops, setLiveDrops] = useState<ChapterDropItem[]>([]);
+  const [liveDropsLoading, setLiveDropsLoading] = useState(false);
+  const [inferredDays, setInferredDays] = useState<Record<string, Weekday | null>>({});
+  const [inferredOngoing, setInferredOngoing] = useState<Record<number, WeeklyReleaseInfo | null>>({});
+  const [dropsExpanded, setDropsExpanded] = useState(false);
   const [scheduleRefreshKey, setScheduleRefreshKey] = useState(0);
 
   // Recommendations state
@@ -183,12 +225,18 @@ export function AniVaultView({
   const [searchError, setSearchError] = useState<string | null>(null);
 
   // Interactive feedback & preview
-  const [addingId, setAddingId] = useState<number | null>(null);
+  const [addingId, setAddingId] = useState<string | number | null>(null);
   const [previewMedia, setPreviewMedia] = useState<{
     media: AniListDiscoveryMedia;
     reason?: string;
     episodeNote?: string;
   } | null>(null);
+  const [readTargets, setReadTargets] = useState<Record<string, ResolvedReadTarget>>({});
+  const [showAllScheduleMobile, setShowAllScheduleMobile] = useState(false);
+
+  useEffect(() => {
+    setShowAllScheduleMobile(false);
+  }, [selectedDayIndex]);
 
   const weekDays = useMemo(() => buildWeekDays(), []);
   const selectedDay = weekDays[selectedDayIndex] || weekDays[0];
@@ -373,6 +421,76 @@ export function AniVaultView({
     };
   }, [tab, formatFilter, scheduleRefreshKey]);
 
+  // Fetch live MangaDex English chapter releases
+  useEffect(() => {
+    if (tab !== "schedule" || formatFilter === "anime") return;
+    let cancelled = false;
+    setLiveDropsLoading(true);
+
+    void fetchLiveChapterDrops(scheduleRefreshKey > 0)
+      .then((drops) => {
+        if (!cancelled) setLiveDrops(drops);
+      })
+      .finally(() => {
+        if (!cancelled) setLiveDropsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, formatFilter, scheduleRefreshKey]);
+
+  // Infer missing weekly release days for My-Vault manga/manhwa + ongoing AniList series
+  useEffect(() => {
+    if (tab !== "schedule" || formatFilter === "anime") return;
+    let cancelled = false;
+
+    const untrackedReadable = entries
+      .filter(
+        (e) =>
+          isReadableFormat(e.contentType) &&
+          e.personalStatus !== "completed" &&
+          e.personalStatus !== "dropped" &&
+          !e.releaseDay &&
+          !(e.id in inferredDays)
+      )
+      .slice(0, 12);
+
+    const unmatchedOngoing = ongoingReading
+      .filter((m) => !(m.anilistId in inferredOngoing))
+      .slice(0, 8);
+
+    const runBatches = async () => {
+      for (const e of untrackedReadable) {
+        if (cancelled) return;
+        const info = await inferWeeklyReleaseInfo(e.title, e.altTitle, e.contentType);
+        if (cancelled) return;
+        setInferredDays((prev) => ({ ...prev, [e.id]: info?.weekday ?? null }));
+        await new Promise((r) => window.setTimeout(r, 260));
+      }
+
+      for (const m of unmatchedOngoing) {
+        if (cancelled) return;
+        const info = await inferWeeklyReleaseInfo(m.title, m.altTitle, m.contentType);
+        if (cancelled) return;
+        setInferredOngoing((prev) => ({ ...prev, [m.anilistId]: info }));
+        await new Promise((r) => window.setTimeout(r, 260));
+      }
+    };
+
+    if (untrackedReadable.length > 0 || unmatchedOngoing.length > 0) {
+      void runBatches();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, formatFilter, entries, ongoingReading]);
+
+  useEffect(() => {
+    setDropsExpanded(false);
+  }, [selectedDayIndex, formatFilter, myVaultOnly]);
+
   // Fetch Recommendations
   useEffect(() => {
     if (tab !== "recommendations") return;
@@ -454,6 +572,60 @@ export function AniVaultView({
     });
   }, [scheduleItems, selectedDay, formatFilter, myVaultOnly, entries, byAniListId]);
 
+  const getScheduledVaultReadingForDay = (day: DaySlot) => {
+    if (formatFilter === "anime") return [];
+    return entries.filter(
+      (e) =>
+        isReadableFormat(e.contentType) &&
+        (formatFilter === "all" || e.contentType === formatFilter) &&
+        e.personalStatus !== "completed" &&
+        e.personalStatus !== "dropped" &&
+        (e.releaseDay ?? inferredDays[e.id]) === day.weekdayId
+    );
+  };
+
+  const getFilteredLiveDrops = (day: DaySlot): ChapterDropItem[] => {
+    if (formatFilter === "anime") return [];
+    const scheduledIds = new Set(
+      getScheduledVaultReadingForDay(day).map((e) => e.title.trim().toLowerCase())
+    );
+
+    return liveDrops.filter((drop) => {
+      if (formatFilter !== "all" && drop.contentType !== formatFilter) return false;
+      if (scheduledIds.has(drop.title.trim().toLowerCase())) return false;
+      const matchedEntry =
+        (drop.anilistId ? byAniListId.get(drop.anilistId) : undefined) ||
+        entries.find((e) => e.title.trim().toLowerCase() === drop.title.trim().toLowerCase());
+      if (myVaultOnly && !matchedEntry) return false;
+      if (day.isToday) {
+        return true;
+      }
+      return drop.weekdayId === day.weekdayId;
+    });
+  };
+
+  const getScheduledOngoingForDay = (day: DaySlot): AniListDiscoveryMedia[] => {
+    if (formatFilter === "anime" || myVaultOnly) return [];
+    const takenTitles = new Set<string>([
+      ...getScheduledVaultReadingForDay(day).map((e) => e.title.trim().toLowerCase()),
+      ...getFilteredLiveDrops(day).map((d) => d.title.trim().toLowerCase()),
+    ]);
+    const liveIds = new Set(
+      getFilteredLiveDrops(day)
+        .map((d) => d.anilistId)
+        .filter((id): id is number => typeof id === "number")
+    );
+
+    return ongoingReading.filter((m) => {
+      if (formatFilter !== "all" && m.contentType !== formatFilter) return false;
+      const info = inferredOngoing[m.anilistId];
+      if (!info || info.weekday !== day.weekdayId) return false;
+      if (liveIds.has(m.anilistId)) return false;
+      if (takenTitles.has(m.title.trim().toLowerCase())) return false;
+      return true;
+    });
+  };
+
   const dayCountByIndex = useMemo(() => {
     return weekDays.map((day) => {
       const animeCount =
@@ -466,31 +638,27 @@ export function AniVaultView({
                 (!myVaultOnly || Boolean(matchVaultEntry(item.media)))
             ).length;
       const readingCount =
-        formatFilter === "anime"
-          ? 0
-          : entries.filter(
-              (e) =>
-                isReadableFormat(e.contentType) &&
-                (formatFilter === "all" || e.contentType === formatFilter) &&
-                e.personalStatus !== "completed" &&
-                e.personalStatus !== "dropped" &&
-                e.releaseDay === day.weekdayId
-            ).length;
+        getScheduledVaultReadingForDay(day).length +
+        getScheduledOngoingForDay(day).length +
+        getFilteredLiveDrops(day).slice(0, 6).length;
       return animeCount + readingCount;
     });
-  }, [weekDays, scheduleItems, entries, formatFilter, myVaultOnly, byAniListId]);
+  }, [weekDays, scheduleItems, entries, formatFilter, myVaultOnly, byAniListId, inferredDays, inferredOngoing, liveDrops, ongoingReading]);
 
-  const scheduledReadingForDay = useMemo(() => {
-    if (formatFilter === "anime") return [];
-    return entries.filter(
-      (e) =>
-        isReadableFormat(e.contentType) &&
-        (formatFilter === "all" || e.contentType === formatFilter) &&
-        e.personalStatus !== "completed" &&
-        e.personalStatus !== "dropped" &&
-        e.releaseDay === selectedDay.weekdayId
-    );
-  }, [entries, formatFilter, selectedDay]);
+  const scheduledReadingForDay = useMemo(
+    () => getScheduledVaultReadingForDay(selectedDay),
+    [entries, formatFilter, selectedDay, inferredDays]
+  );
+
+  const scheduledOngoingForDay = useMemo(
+    () => getScheduledOngoingForDay(selectedDay),
+    [ongoingReading, inferredOngoing, selectedDay, formatFilter, myVaultOnly, liveDrops, entries, byAniListId, inferredDays]
+  );
+
+  const liveDropsForDay = useMemo(
+    () => getFilteredLiveDrops(selectedDay).slice(0, 6),
+    [selectedDay, formatFilter, myVaultOnly, liveDrops, entries, byAniListId, inferredDays]
+  );
 
   // Hero Spotlights
   const scheduleSpotlight = useMemo(() => {
@@ -529,8 +697,8 @@ export function AniVaultView({
     return null;
   }, [recMode, vaultRecs, discoverList, topGenres]);
 
-  const handleQuickPlanClick = async (media: AniListSuggestion) => {
-    setAddingId(media.anilistId);
+  const handleQuickPlanClick = async (media: AniListSuggestion, lockKey?: string | number) => {
+    setAddingId(lockKey ?? media.anilistId);
     try {
       await onQuickPlan(media);
     } finally {
@@ -538,9 +706,80 @@ export function AniVaultView({
     }
   };
 
+  useEffect(() => {
+    const m = previewMedia?.media;
+    if (!m || !isReadableFormat(m.contentType)) return;
+    const vaultMatch = byAniListId.get(m.anilistId);
+    const key = `media-${m.anilistId}`;
+    let cancelled = false;
+    void resolveMangaReadTarget({
+      title: m.title,
+      altTitle: m.altTitle,
+      contentType: m.contentType,
+      anilistId: m.anilistId,
+      targetChapter: vaultMatch ? vaultMatch.currentProgress + 1 : 1,
+      readUrl: vaultMatch?.readUrl,
+    }).then((res) => {
+      if (!cancelled) {
+        setReadTargets((prev) => ({ ...prev, [key]: res.primary }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewMedia, byAniListId]);
+
+  useEffect(() => {
+    if (tab !== "recommendations" || !recSpotlight || !isReadableFormat(recSpotlight.media.contentType)) {
+      return;
+    }
+    const m = recSpotlight.media;
+    const vaultMatch = byAniListId.get(m.anilistId);
+    const key = `media-${m.anilistId}`;
+    let cancelled = false;
+    void resolveMangaReadTarget({
+      title: m.title,
+      altTitle: m.altTitle,
+      contentType: m.contentType,
+      anilistId: m.anilistId,
+      targetChapter: vaultMatch ? vaultMatch.currentProgress + 1 : 1,
+      readUrl: vaultMatch?.readUrl,
+    }).then((res) => {
+      if (!cancelled) {
+        setReadTargets((prev) => ({ ...prev, [key]: res.primary }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, recSpotlight, byAniListId]);
+
+  useEffect(() => {
+    if (tab !== "schedule" || scheduledReadingForDay.length === 0) return;
+    let cancelled = false;
+    for (const entry of scheduledReadingForDay.slice(0, 6)) {
+      const key = `entry-${entry.id}-${entry.currentProgress + 1}`;
+      void resolveMangaReadTarget({
+        title: entry.title,
+        altTitle: entry.altTitle,
+        contentType: entry.contentType,
+        anilistId: entry.anilistId,
+        targetChapter: entry.currentProgress + 1,
+        readUrl: entry.readUrl,
+      }).then((res) => {
+        if (!cancelled) {
+          setReadTargets((prev) => ({ ...prev, [key]: res.primary }));
+        }
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, scheduledReadingForDay]);
+
   const renderPosterCard = (
     media: AniListDiscoveryMedia,
-    options?: { subtitle?: string }
+    options?: { subtitle?: string; indexLabel?: string }
   ) => {
     const vaultMatch = matchVaultEntry(media);
     const meta = CONTENT_TYPES[media.contentType];
@@ -552,7 +791,7 @@ export function AniVaultView({
         style={coverVars(media.accentColor)}
         className="cover-tone group flex flex-col gap-2"
       >
-        <div className="relative aspect-[2/3] overflow-hidden rounded-[14px] bg-[var(--bg-surface)] ring-1 ring-[var(--border-subtle)] transition-colors duration-200 group-hover:ring-[var(--border-strong)]">
+        <div className="av-tactile-card relative aspect-[2/3] overflow-hidden rounded-[var(--r-lg)] transition-[border-color,transform] duration-200 group-hover:border-[var(--border-strong)]">
           <button
             type="button"
             onClick={() =>
@@ -577,13 +816,19 @@ export function AniVaultView({
             )}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/65 via-black/15 to-transparent"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
             />
           </button>
 
+          {options?.indexLabel && !vaultMatch && (
+            <span className="num pointer-events-none absolute left-1.5 top-1.5 rounded-[var(--r-sm)] bg-[rgba(17,17,16,0.84)] px-1 py-0.5 text-[10px] font-semibold tracking-wider text-[#EAE5DC] ring-1 ring-white/10 sm:left-2 sm:top-2 sm:px-1.5 sm:text-[10.5px]">
+              {options.indexLabel}
+            </span>
+          )}
+
           {media.averageScore ? (
-            <span className="num pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[11.5px] font-semibold text-white">
-              <Star className="h-3 w-3 fill-current text-[var(--st-on_hold)]" />
+            <span className="num pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-[var(--r-sm)] bg-[rgba(17,17,16,0.84)] px-1 py-0.5 text-[10px] font-semibold text-[#EAE5DC] ring-1 ring-white/10 sm:bottom-2 sm:left-2 sm:px-1.5 sm:text-[11px]">
+              <Star className="h-2.5 w-2.5 fill-current text-[var(--st-on_hold)] sm:h-3 sm:w-3" />
               {media.averageScore}%
             </span>
           ) : null}
@@ -593,9 +838,9 @@ export function AniVaultView({
               type="button"
               onClick={() => onOpenDetail(vaultMatch)}
               aria-label={`Open ${media.title} in My-Vault`}
-              className="absolute right-2.5 top-2.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-full bg-black/80 px-2.5 text-[11.5px] font-medium text-white transition-colors hover:bg-black"
+              className="absolute right-1.5 top-1.5 inline-flex h-5.5 cursor-pointer items-center gap-1 rounded-[var(--r-sm)] bg-[rgba(17,17,16,0.86)] px-1.5 text-[10px] font-medium text-[#EAE5DC] ring-1 ring-white/15 transition-colors hover:bg-black sm:right-2 sm:top-2 sm:h-6.5 sm:px-2 sm:text-[11px]"
             >
-              <Check className="h-3 w-3 text-[var(--st-completed)]" />
+              <Check className="h-2.5 w-2.5 text-[var(--st-completed)] sm:h-3 sm:w-3" />
               <span>Saved</span>
             </button>
           ) : (
@@ -607,12 +852,12 @@ export function AniVaultView({
                 void handleQuickPlanClick(media);
               }}
               aria-label={`Add ${media.title} to Planned`}
-              className="absolute bottom-2.5 right-2.5 inline-flex h-8 cursor-pointer items-center gap-1 rounded-full bg-[var(--action)] px-2.5 text-[12px] font-semibold text-[var(--action-fg)] opacity-0 shadow-lg transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+              className="absolute bottom-1.5 right-1.5 inline-flex h-6.5 cursor-pointer items-center gap-1 rounded-[var(--r-sm)] bg-[var(--action)] px-1.5 text-[10.5px] font-semibold text-[var(--action-fg)] opacity-0 shadow-[var(--shadow-primary)] transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 sm:bottom-2 sm:right-2 sm:h-7.5 sm:px-2.5 sm:text-[11.5px]"
             >
               {busy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3 w-3 animate-spin sm:h-3.5 sm:w-3.5" />
               ) : (
-                <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+                <Plus className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.5} />
               )}
               <span>Plan</span>
             </button>
@@ -629,19 +874,19 @@ export function AniVaultView({
             }
             className="block w-full cursor-pointer text-left"
           >
-            <h3 className="truncate text-[14px] font-semibold leading-snug text-[var(--ink-primary)] group-hover:underline">
+            <h3 className="truncate text-[12.5px] font-semibold leading-snug text-[var(--ink-primary)] group-hover:underline sm:text-[14px]">
               {media.title}
             </h3>
           </button>
 
-          <p className="truncate text-[12px] text-[var(--ink-muted)]">
+          <p className="truncate text-[11px] text-[var(--ink-muted)] sm:text-[12px]">
             {meta.label}
             {media.totalProgress ? ` (${media.totalProgress} ${meta.unitLabel})` : ""}
             {media.seasonYear ? ` · ${media.seasonYear}` : ""}
           </p>
 
           {options?.subtitle && (
-            <p className="truncate text-[12px] font-medium text-[var(--tone)]">
+            <p className="truncate text-[11px] font-medium text-[var(--tone)] sm:text-[12px]">
               {options.subtitle}
             </p>
           )}
@@ -656,26 +901,26 @@ export function AniVaultView({
     recMode !== "for_you" || vaultRecs.length === 0 ? discoverList.slice(1) : discoverList;
 
   return (
-    <div className="pb-6">
+    <div className="space-y-8 pb-6">
       {/* Live Search Results Mode inside AniVault */}
       {trimmedSearch.length >= 2 && (
-        <section className="mx-auto max-w-[1360px] space-y-5 px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section className="space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-subtle)] pb-4">
             <div>
-              <h1 className="font-display text-[26px] font-semibold tracking-[-0.03em]">
-                AniList matches for &ldquo;{trimmedSearch}&rdquo;
+              <span className="font-editorial text-[15px] italic text-[var(--ink-secondary)]">
+                00 / AniList Search
+              </span>
+              <h1 className="font-display mt-0.5 text-[clamp(1.6rem,3vw,2.35rem)] font-semibold tracking-[-0.03em] text-[var(--ink-primary)]">
+                Matches for &ldquo;{trimmedSearch}&rdquo;
               </h1>
-              <p className="text-[13.5px] text-[var(--ink-secondary)]">
-                Search anime, manga, and manhwa directly on AniList.
-              </p>
             </div>
-            <Button variant="ghost" size="sm" onClick={onClearSearch}>
+            <Button variant="secondary" size="sm" onClick={onClearSearch}>
               Clear search
             </Button>
           </div>
 
           {searchLoading ? (
-            <div className="flex items-center gap-2.5 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-[14px] text-[var(--ink-secondary)]">
+            <div className="av-tactile-card flex items-center gap-2.5 rounded-[var(--r-lg)] p-6 text-[14px] text-[var(--ink-secondary)]">
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>Searching AniList…</span>
             </div>
@@ -684,7 +929,7 @@ export function AniVaultView({
               {searchError}
             </div>
           ) : searchResults.length === 0 ? (
-            <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-6 py-12 text-center">
+            <div className="av-recessed rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-6 py-12 text-center">
               <Search className="mx-auto h-6 w-6 text-[var(--ink-muted)]" />
               <p className="font-display mt-2 text-[18px] font-semibold">No AniList matches</p>
               <p className="mt-1 text-[13.5px] text-[var(--ink-secondary)]">
@@ -692,810 +937,1075 @@ export function AniVaultView({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-              {searchResults.map((s) =>
-                renderPosterCard({
-                  ...s,
-                  averageScore: null,
-                })
+            <div className="grid grid-cols-3 gap-x-2.5 gap-y-5 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 xl:grid-cols-5">
+              {searchResults.map((s, idx) =>
+                renderPosterCard(
+                  {
+                    ...s,
+                    averageScore: null,
+                  },
+                  { indexLabel: String(idx + 1).padStart(2, "0") }
+                )
               )}
             </div>
           )}
-        </section>
-      )}
-
-      {/* ================= EDITORIAL HERO SPOTLIGHT ================= */}
-      {trimmedSearch.length < 2 && tab === "schedule" && scheduleSpotlight && (
-        <section
-          aria-label="Broadcast spotlight"
-          style={coverVars(scheduleSpotlight.media.accentColor)}
-          className="cover-tone relative isolate overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-        >
-          {(scheduleSpotlight.media.bannerImage || scheduleSpotlight.media.coverImage) && (
-            <img
-              src={scheduleSpotlight.media.bannerImage || scheduleSpotlight.media.coverImage}
-              alt=""
-              aria-hidden="true"
-              decoding="async"
-              className={cn(
-                "pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center",
-                scheduleSpotlight.media.bannerImage
-                  ? "av-hero-backdrop opacity-70"
-                  : "av-hero-backdrop-blur scale-125 opacity-45 blur-xl"
-              )}
-            />
-          )}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10"
-            style={{
-              background: [
-                "linear-gradient(90deg, var(--bg-canvas) 0%, color-mix(in oklab, var(--bg-canvas) 90%, transparent) 38%, color-mix(in oklab, var(--bg-canvas) 45%, transparent) 78%, var(--bg-canvas) 100%)",
-                "linear-gradient(0deg, var(--bg-canvas) 0%, color-mix(in oklab, var(--bg-canvas) 62%, transparent) 34%, transparent 75%)",
-              ].join(", "),
-            }}
-          />
-
-          <div className="relative mx-auto flex min-h-[268px] max-w-[1360px] flex-col justify-end gap-5 px-4 pb-8 pt-10 sm:min-h-[310px] sm:px-6 lg:px-10 lg:pb-10">
-            <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-              <div className="max-w-2xl space-y-3">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium text-[var(--ink-secondary)]">
-                  <span className="h-2 w-2 rounded-full bg-[var(--tone)]" aria-hidden="true" />
-                  <span>Broadcast spotlight</span>
-                  <span className="num rounded-full bg-[color-mix(in_oklab,var(--tone)_18%,transparent)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--tone)]">
-                    Episode {scheduleSpotlight.episode} {formatCountdown(scheduleSpotlight.airingAt).text}
-                  </span>
-                  <span className="num text-[var(--ink-muted)]">
-                    {formatAiringClock(scheduleSpotlight.airingAt)}
-                  </span>
-                </div>
-
-                <h1 className="font-display line-clamp-2 text-[clamp(1.9rem,4.2vw,3.15rem)] font-semibold leading-[1.02] tracking-[-0.035em] head-balance text-[var(--ink-primary)]">
-                  {scheduleSpotlight.media.title}
-                </h1>
-
-                {scheduleSpotlight.media.description && (
-                  <p className="line-clamp-2 max-w-[62ch] text-[14px] leading-relaxed text-[var(--ink-secondary)]">
-                    {scheduleSpotlight.media.description}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                {(() => {
-                  const vaultMatch = matchVaultEntry(scheduleSpotlight.media);
-                  const aired = formatCountdown(scheduleSpotlight.airingAt).aired;
-                  if (vaultMatch) {
-                    return (
-                      <>
-                        {aired && (
-                          <Button type="button" onClick={() => void onIncrement(vaultMatch)}>
-                            <Plus className="h-4 w-4" strokeWidth={2.5} />
-                            <span>Log episode</span>
-                          </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant={aired ? "secondary" : "default"}
-                          onClick={() => onOpenDetail(vaultMatch)}
-                        >
-                          Open in My-Vault
-                        </Button>
-                      </>
-                    );
-                  }
-                  return (
-                    <>
-                      <Button
-                        type="button"
-                        disabled={addingId === scheduleSpotlight.media.anilistId}
-                        onClick={() => void handleQuickPlanClick(scheduleSpotlight.media)}
-                      >
-                        <Plus className="h-4 w-4" strokeWidth={2.5} />
-                        <span>Add to Planned</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() =>
-                          setPreviewMedia({
-                            media: scheduleSpotlight.media,
-                            episodeNote: `Ep. ${scheduleSpotlight.episode} at ${formatAiringClock(scheduleSpotlight.airingAt)}`,
-                          })
-                        }
-                      >
-                        Preview
-                      </Button>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {trimmedSearch.length < 2 && tab === "recommendations" && recSpotlight && (
-        <section
-          aria-label="Featured recommendation"
-          style={coverVars(recSpotlight.media.accentColor)}
-          className="cover-tone relative isolate overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-        >
-          {(recSpotlight.media.bannerImage || recSpotlight.media.coverImage) && (
-            <img
-              src={recSpotlight.media.bannerImage || recSpotlight.media.coverImage}
-              alt=""
-              aria-hidden="true"
-              decoding="async"
-              className={cn(
-                "pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center",
-                recSpotlight.media.bannerImage
-                  ? "av-hero-backdrop opacity-75"
-                  : "av-hero-backdrop-blur scale-125 opacity-45 blur-xl"
-              )}
-            />
-          )}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10"
-            style={{
-              background: [
-                "linear-gradient(90deg, var(--bg-canvas) 0%, color-mix(in oklab, var(--bg-canvas) 90%, transparent) 38%, color-mix(in oklab, var(--bg-canvas) 45%, transparent) 78%, var(--bg-canvas) 100%)",
-                "linear-gradient(0deg, var(--bg-canvas) 0%, color-mix(in oklab, var(--bg-canvas) 60%, transparent) 32%, transparent 72%)",
-              ].join(", "),
-            }}
-          />
-
-          <div className="relative mx-auto flex min-h-[290px] max-w-[1360px] flex-col justify-end gap-6 px-4 pb-8 pt-10 sm:min-h-[340px] sm:px-6 lg:px-10 lg:pb-10">
-            <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
-              {recSpotlight.media.coverImage && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewMedia({ media: recSpotlight.media, reason: recSpotlight.reason })
-                  }
-                  className="hidden aspect-[2/3] w-[136px] shrink-0 cursor-pointer overflow-hidden rounded-[14px] bg-[var(--bg-elevated)] shadow-[0_28px_56px_-18px_rgba(0,0,0,0.85)] ring-1 ring-white/15 sm:block"
-                >
-                  <img
-                    src={recSpotlight.media.coverImage}
-                    alt={recSpotlight.media.title}
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              )}
-
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
-                  <span className="h-2 w-2 rounded-full bg-[var(--tone)]" aria-hidden="true" />
-                  <span className="text-[var(--tone)]">{recSpotlight.reason}</span>
-                  <Badge variant="secondary">
-                    {CONTENT_TYPES[recSpotlight.media.contentType].label}
-                  </Badge>
-                  {recSpotlight.media.averageScore ? (
-                    <span className="num inline-flex items-center gap-1 rounded-full bg-[var(--bg-surface)] px-2.5 py-0.5 text-[12px] font-semibold text-[var(--ink-primary)]">
-                      <Star className="h-3 w-3 fill-current text-[var(--st-on_hold)]" />
-                      {recSpotlight.media.averageScore}%
-                    </span>
-                  ) : null}
-                </div>
-
-                <h1 className="font-display line-clamp-2 max-w-2xl text-[clamp(1.95rem,4.2vw,3.2rem)] font-semibold leading-[1.01] tracking-[-0.035em] head-balance text-[var(--ink-primary)]">
-                  {recSpotlight.media.title}
-                </h1>
-
-                {recSpotlight.media.description && (
-                  <p className="line-clamp-2 max-w-[64ch] text-[14px] leading-relaxed text-[var(--ink-secondary)]">
-                    {recSpotlight.media.description}
-                  </p>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  {(() => {
-                    const match = matchVaultEntry(recSpotlight.media);
-                    if (match) {
-                      return (
-                        <Button type="button" onClick={() => onOpenDetail(match)}>
-                          Open in My-Vault
-                        </Button>
-                      );
-                    }
-                    return (
-                      <>
-                        <Button
-                          type="button"
-                          disabled={addingId === recSpotlight.media.anilistId}
-                          onClick={() => void handleQuickPlanClick(recSpotlight.media)}
-                        >
-                          <Plus className="h-4 w-4" strokeWidth={2.5} />
-                          <span>Add to Planned</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => onOpenAddWithPrefill(recSpotlight.media)}
-                        >
-                          Customize
-                        </Button>
-                      </>
-                    );
-                  })()}
-                  {isReadableFormat(recSpotlight.media.contentType) && (
-                    <Button variant="ghost" asChild>
-                      <a
-                        href={getMangaReadUrl(recSpotlight.media.title)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <BookOpen className="h-4 w-4" />
-                        <span>Read</span>
-                      </a>
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
         </section>
       )}
 
       {/* ================= MAIN ANIVAULT WORKSPACE ================= */}
-      <div className="mx-auto max-w-[1360px] space-y-7 px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
-        {/* Workspace Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {tab === "recommendations" && (
+      {trimmedSearch.length < 2 && (
+        <div className="space-y-8">
+          {/* Editorial View Header & Filter Controls */}
+          <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-5 xl:flex-row xl:items-end xl:justify-between">
+            <div className="space-y-1">
+              <span className="font-editorial block text-[15px] italic text-[var(--ink-secondary)]">
+                {tab === "schedule" ? "01 / Broadcast Index" : "02 / Curated Discoveries"}
+              </span>
+              <h1 className="font-display text-[clamp(1.85rem,3.4vw,2.65rem)] font-semibold leading-[1.02] tracking-[-0.035em] text-[var(--ink-primary)]">
+                {tab === "schedule" ? "Weekly Schedule" : "Recommendations"}
+              </h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {tab === "recommendations" && (
+                <div
+                  role="tablist"
+                  aria-label="Recommendation mode"
+                  className="av-recessed scrollbar-none inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-[var(--r-lg)] p-1"
+                >
+                  {(
+                    [
+                      { id: "for_you", label: "For You", icon: Sparkles },
+                      { id: "trending", label: "Trending", icon: Flame },
+                      { id: "top_rated", label: "Top rated", icon: TrendingUp },
+                    ] as const
+                  ).map(({ id, label, icon: Icon }) => {
+                    const active = recMode === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setRecMode(id)}
+                        className={cn(
+                          "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-[var(--r-sm)] px-3 text-[12.5px] font-medium transition-all",
+                          active
+                            ? "bg-[var(--action)] text-[var(--action-fg)] shadow-[var(--shadow-primary)]"
+                            : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               <div
                 role="tablist"
-                aria-label="Recommendation mode"
-                className="scrollbar-none inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+                aria-label="Filter by format"
+                className="av-recessed scrollbar-none inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[var(--r-lg)] p-1"
               >
                 {(
                   [
-                    { id: "for_you", label: "For You", icon: Sparkles },
-                    { id: "trending", label: "Trending", icon: Flame },
-                    { id: "top_rated", label: "Top rated", icon: TrendingUp },
+                    { id: "all", label: "All" },
+                    { id: "anime", label: "Anime" },
+                    { id: "manga", label: "Manga" },
+                    { id: "manhwa", label: "Manhwa" },
                   ] as const
-                ).map(({ id, label, icon: Icon }) => {
-                  const active = recMode === id;
+                ).map((f) => {
+                  const active = formatFilter === f.id;
                   return (
                     <button
-                      key={id}
+                      key={f.id}
                       type="button"
                       role="tab"
                       aria-selected={active}
-                      onClick={() => setRecMode(id)}
+                      onClick={() => setFormatFilter(f.id)}
                       className={cn(
-                        "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors sm:px-3.5",
+                        "h-8 shrink-0 cursor-pointer rounded-[var(--r-sm)] px-3 text-[12.5px] font-medium transition-all",
                         active
-                          ? "bg-[var(--action)] text-[var(--action-fg)]"
+                          ? "av-keycap text-[var(--ink-primary)]"
                           : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       )}
                     >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{label}</span>
+                      {f.label}
                     </button>
                   );
                 })}
               </div>
-            )}
 
-            <div
-              role="tablist"
-              aria-label="Filter by format"
-              className="scrollbar-none inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
-            >
-              {(
-                [
-                  { id: "all", label: "All" },
-                  { id: "anime", label: "Anime" },
-                  { id: "manga", label: "Manga" },
-                  { id: "manhwa", label: "Manhwa" },
-                ] as const
-              ).map((f) => {
-                const active = formatFilter === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => setFormatFilter(f.id)}
-                    className={cn(
-                      "h-8 shrink-0 cursor-pointer rounded-full px-3 text-[13px] font-medium transition-colors sm:px-3.5",
-                      active
-                        ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)]"
-                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                    )}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {tab === "schedule" && (
-              <Button
-                type="button"
-                variant={myVaultOnly ? "default" : "secondary"}
-                size="sm"
-                className="rounded-full"
-                onClick={() => setMyVaultOnly((prev) => !prev)}
-              >
-                <Check className={cn("h-3.5 w-3.5", !myVaultOnly && "opacity-55")} />
-                <span>My-Vault only</span>
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="rounded-full"
-              onClick={() =>
-                tab === "schedule"
-                  ? setScheduleRefreshKey((k) => k + 1)
-                  : setRecRefreshKey((k) => k + 1)
-              }
-              aria-label="Refresh feed"
-            >
-              <RefreshCw
-                className={cn("h-3.5 w-3.5", (scheduleLoading || recLoading) && "animate-spin")}
-              />
-              <span className="hidden sm:inline">Refresh</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* ================= SCHEDULE CONTENT ================= */}
-        {tab === "schedule" && (
-          <div className="space-y-9">
-            {/* 7-day strip */}
-            <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-              {weekDays.map((day, idx) => {
-                const active = selectedDayIndex === idx;
-                const badgeCount = dayCountByIndex[idx] ?? 0;
-                return (
-                  <button
-                    key={day.weekdayId}
-                    type="button"
-                    onClick={() => setSelectedDayIndex(idx)}
-                    className={cn(
-                      "flex min-w-[94px] shrink-0 cursor-pointer flex-col items-start gap-0.5 rounded-[var(--r-lg)] border px-3.5 py-2.5 text-left transition-colors",
-                      active
-                        ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-fg)]"
-                        : "border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
-                    )}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2 text-[13px] font-semibold">
-                      <span>{day.shortLabel}</span>
-                      <span
-                        className={cn(
-                          "num text-[11.5px]",
-                          active ? "opacity-80" : "text-[var(--ink-muted)]"
-                        )}
-                      >
-                        {badgeCount}
-                      </span>
-                    </div>
-                    <span
-                      className={cn(
-                        "text-[11.5px]",
-                        active ? "opacity-75" : "text-[var(--ink-muted)]"
-                      )}
-                    >
-                      {day.dateLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {scheduleError && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-[var(--accent-danger)] bg-[var(--bg-surface)] px-4 py-3 text-[13.5px] text-[var(--accent-danger)]">
-                <span>{scheduleError}</span>
+              {tab === "schedule" && (
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant={myVaultOnly ? "default" : "secondary"}
                   size="sm"
-                  onClick={() => setScheduleRefreshKey((k) => k + 1)}
+                  onClick={() => setMyVaultOnly((prev) => !prev)}
                 >
-                  Retry
+                  <Check className={cn("h-3.5 w-3.5", !myVaultOnly && "opacity-55")} />
+                  <span>My-Vault only</span>
                 </Button>
-              </div>
-            )}
+              )}
 
-            {/* Anime Broadcast Timetable */}
-            {(formatFilter === "all" || formatFilter === "anime") && (
-              <section className="space-y-3.5">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h2 className="font-display text-[22px] font-semibold text-[var(--ink-primary)]">
-                    Anime broadcast
-                    <span className="num ml-2.5 text-[15px] font-medium text-[var(--ink-muted)]">
-                      {dayAnimeItems.length}
-                    </span>
-                  </h2>
-                  <span className="text-[12.5px] text-[var(--ink-muted)]">
-                    {selectedDay.label} · local time
-                  </span>
-                </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={() =>
+                  tab === "schedule"
+                    ? setScheduleRefreshKey((k) => k + 1)
+                    : setRecRefreshKey((k) => k + 1)
+                }
+                aria-label="Refresh feed"
+                className="h-9 w-9"
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5", (scheduleLoading || recLoading) && "animate-spin")}
+                />
+              </Button>
+            </div>
+          </div>
 
-                {scheduleLoading && scheduleItems.length === 0 ? (
-                  <div className="flex items-center gap-2.5 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-[14px] text-[var(--ink-secondary)]">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    <span>Loading AniList airing schedule…</span>
-                  </div>
-                ) : dayAnimeItems.length === 0 ? (
-                  <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-5 py-10 text-center">
-                    <p className="font-display text-[17px] font-semibold text-[var(--ink-primary)]">
-                      {myVaultOnly
-                        ? `Nothing from My-Vault airs on ${selectedDay.label}`
-                        : `No anime scheduled for ${selectedDay.label}`}
-                    </p>
-                    <p className="mt-1 text-[13.5px] text-[var(--ink-secondary)]">
-                      {myVaultOnly
-                        ? "Turn off My-Vault only to view all airing releases."
-                        : "Pick another day or refresh the schedule."}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                    {dayAnimeItems.map((item) => {
-                      const vaultMatch = matchVaultEntry(item.media);
-                      const countdown = formatCountdown(item.airingAt);
-                      const busy = addingId === item.media.anilistId;
-
-                      return (
-                        <div
-                          key={item.scheduleId}
-                          style={coverVars(item.media.accentColor)}
-                          className="cover-tone flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-[var(--bg-elevated)] sm:gap-4 sm:px-5"
+          {/* ================= SCHEDULE CONTENT ================= */}
+          {tab === "schedule" && (
+            <div className="space-y-8">
+              {/* 7-day calendar strip */}
+              <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 md:mx-0 md:grid md:grid-cols-7 md:overflow-visible md:px-0">
+                {weekDays.map((day, idx) => {
+                  const active = selectedDayIndex === idx;
+                  const badgeCount = dayCountByIndex[idx] ?? 0;
+                  return (
+                    <button
+                      key={day.weekdayId}
+                      type="button"
+                      onClick={() => setSelectedDayIndex(idx)}
+                      className={cn(
+                        "flex min-w-[84px] shrink-0 cursor-pointer flex-col items-start gap-0.5 rounded-[var(--r-md)] border px-2.5 py-2 text-left transition-all md:min-w-0 xl:px-3 xl:py-2.5",
+                        active
+                          ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-fg)] shadow-[var(--shadow-primary)]"
+                          : "av-tactile-card text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                      )}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2 text-[13px] font-semibold">
+                        <span>{day.shortLabel}</span>
+                        <span
+                          className={cn(
+                            "num text-[11.5px]",
+                            active ? "opacity-80" : "text-[var(--ink-muted)]"
+                          )}
                         >
-                          {/* Time block */}
-                          <div className="w-[66px] shrink-0 sm:w-[92px]">
-                            <div className="num flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                              <Clock className="hidden h-3.5 w-3.5 text-[var(--tone)] sm:inline" />
-                              <span>{formatAiringClock(item.airingAt)}</span>
-                            </div>
+                          {badgeCount}
+                        </span>
+                      </div>
+                      <span
+                        className={cn(
+                          "text-[11.5px]",
+                          active ? "opacity-75" : "text-[var(--ink-muted)]"
+                        )}
+                      >
+                        {day.dateLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {scheduleError && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-[var(--accent-danger)] bg-[var(--bg-surface)] px-4 py-3 text-[13.5px] text-[var(--accent-danger)]">
+                  <span>{scheduleError}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setScheduleRefreshKey((k) => k + 1)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+
+              {/* Split Timetable + Spotlight / Manga Drops Column */}
+              <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.4fr)_300px] 2xl:grid-cols-[minmax(0,1.45fr)_340px]">
+                {/* Left Primary Column: Anime Broadcast Timetable */}
+                {formatFilter === "all" || formatFilter === "anime" ? (
+                  <section className="space-y-3.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="font-display text-[21px] font-semibold text-[var(--ink-primary)]">
+                        Anime broadcast
+                        <span className="num ml-2 text-[14px] font-medium text-[var(--ink-muted)]">
+                          {dayAnimeItems.length}
+                        </span>
+                      </h2>
+                      <span className="text-[12px] text-[var(--ink-muted)]">
+                        {selectedDay.label} · local time
+                      </span>
+                    </div>
+
+                    {scheduleLoading && scheduleItems.length === 0 ? (
+                      <div className="av-tactile-card flex items-center gap-2.5 rounded-[var(--r-xl)] p-6 text-[14px] text-[var(--ink-secondary)]">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Loading AniList airing schedule…</span>
+                      </div>
+                    ) : dayAnimeItems.length === 0 ? (
+                      <div className="av-recessed rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-5 py-10 text-center">
+                        <p className="font-display text-[17px] font-semibold text-[var(--ink-primary)]">
+                          {myVaultOnly
+                            ? `Nothing from My-Vault airs on ${selectedDay.label}`
+                            : `No anime scheduled for ${selectedDay.label}`}
+                        </p>
+                        <p className="mt-1 text-[13.5px] text-[var(--ink-secondary)]">
+                          {myVaultOnly
+                            ? "Turn off My-Vault only to view all airing releases."
+                            : "Pick another day or refresh the schedule."}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="av-tactile-card divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--r-xl)]">
+                        {dayAnimeItems.map((item, idx) => {
+                          const vaultMatch = matchVaultEntry(item.media);
+                          const countdown = formatCountdown(item.airingAt);
+                          const busy = addingId === item.media.anilistId;
+                          const hiddenOnMobile = !showAllScheduleMobile && idx >= 5;
+
+                          return (
                             <div
+                              key={item.scheduleId}
+                              style={coverVars(item.media.accentColor)}
                               className={cn(
-                                "mt-0.5 text-[11.5px] font-medium",
-                                countdown.aired
-                                  ? "text-[var(--ink-muted)]"
-                                  : "text-[var(--tone)]"
+                                "cover-tone flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-elevated)] sm:gap-4 sm:px-5 sm:py-3",
+                                hiddenOnMobile && "hidden sm:flex"
                               )}
                             >
-                              {countdown.text}
-                            </div>
-                          </div>
+                              <div className="hidden w-[88px] shrink-0 sm:block">
+                                <div className="num flex items-center gap-1.5 text-[13px] font-semibold text-[var(--ink-primary)]">
+                                  <Clock className="h-3.5 w-3.5 text-[var(--tone)]" />
+                                  <span>{formatAiringClock(item.airingAt)}</span>
+                                </div>
+                                <div
+                                  className={cn(
+                                    "mt-0.5 text-[11.5px] font-medium",
+                                    countdown.aired
+                                      ? "text-[var(--ink-muted)]"
+                                      : "text-[var(--tone)]"
+                                  )}
+                                >
+                                  {countdown.text}
+                                </div>
+                              </div>
 
-                          {/* Poster & title */}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  vaultMatch
+                                    ? onOpenDetail(vaultMatch)
+                                    : setPreviewMedia({
+                                        media: item.media,
+                                        episodeNote: `Episode ${item.episode} at ${formatAiringClock(item.airingAt)}`,
+                                      })
+                                }
+                                className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                              >
+                                <div className="h-14 w-10 shrink-0 overflow-hidden rounded-[var(--r-sm)] bg-[var(--bg-interactive)] ring-1 ring-[var(--border-subtle)]">
+                                  {item.media.coverImage ? (
+                                    <img
+                                      src={item.media.coverImage}
+                                      alt=""
+                                      loading="lazy"
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="font-display flex h-full w-full items-center justify-center text-[15px] font-semibold">
+                                      {item.media.title.slice(0, 1).toUpperCase()}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="num flex items-center gap-1.5 text-[11.5px] font-semibold sm:hidden">
+                                    <span className="text-[var(--ink-primary)]">
+                                      {formatAiringClock(item.airingAt)}
+                                    </span>
+                                    <span
+                                      className={cn(
+                                        countdown.aired
+                                          ? "text-[var(--ink-muted)]"
+                                          : "text-[var(--tone)]"
+                                      )}
+                                    >
+                                      · {countdown.text}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="truncate text-[14px] font-semibold text-[var(--ink-primary)] sm:text-[14.5px]">
+                                      {item.media.title}
+                                    </span>
+                                    {vaultMatch && (
+                                      <span className="hidden shrink-0 items-center gap-1 rounded-[var(--r-sm)] bg-[var(--bg-recessed)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] sm:inline-flex">
+                                        <Check className="h-3 w-3 text-[var(--st-completed)]" />
+                                        Saved
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="truncate text-[12px] text-[var(--ink-muted)] sm:text-[12.5px]">
+                                    Episode {item.episode}
+                                    {item.media.genre ? ` · ${item.media.genre}` : ""}
+                                  </div>
+                                </div>
+                              </button>
+
+                              <div className="shrink-0">
+                                {vaultMatch ? (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    className="h-8 px-3"
+                                    onClick={() =>
+                                      countdown.aired
+                                        ? void onIncrement(vaultMatch)
+                                        : onOpenDetail(vaultMatch)
+                                    }
+                                  >
+                                    {countdown.aired ? (
+                                      <>
+                                        <Plus className="h-3.5 w-3.5" />
+                                        <span>Ep. 1</span>
+                                      </>
+                                    ) : (
+                                      <span>In vault</span>
+                                    )}
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={busy}
+                                    className="h-8 px-3"
+                                    onClick={() => void handleQuickPlanClick(item.media)}
+                                  >
+                                    {busy ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Plus className="h-3.5 w-3.5" />
+                                    )}
+                                    <span>Plan</span>
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {dayAnimeItems.length > 5 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllScheduleMobile((prev) => !prev)}
+                            className="flex w-full cursor-pointer items-center justify-center py-2.5 text-[12.5px] font-semibold text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)] sm:hidden"
+                          >
+                            {showAllScheduleMobile
+                              ? "Show fewer broadcasts"
+                              : `Show all ${dayAnimeItems.length} airing (${dayAnimeItems.length - 5} more)`}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </section>
+                ) : (
+                  <div className="av-tactile-card rounded-[var(--r-xl)] p-5 text-[13.5px] text-[var(--ink-secondary)]">
+                    Showing reading chapter schedule and live ongoing series only. Switch format back to{" "}
+                    <button
+                      type="button"
+                      onClick={() => setFormatFilter("all")}
+                      className="cursor-pointer font-semibold text-[var(--ink-primary)] underline"
+                    >
+                      All
+                    </button>{" "}
+                    for anime broadcasts.
+                  </div>
+                )}
+
+                {/* Right Rail Column: Highlighted Airing Feature + Manga/Manhwa Drops */}
+                <aside className="space-y-6">
+                  {scheduleSpotlight && (
+                    <div
+                      style={coverVars(scheduleSpotlight.media.accentColor)}
+                      className="cover-tone av-tactile-card overflow-hidden rounded-[var(--r-xl)]"
+                    >
+                      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
+                        <span className="font-editorial text-[14.5px] italic text-[var(--ink-primary)]">
+                          Next Spotlight
+                        </span>
+                        <span className="num text-[12px] font-semibold text-[var(--tone)]">
+                          Ep. {scheduleSpotlight.episode} {formatCountdown(scheduleSpotlight.airingAt).text}
+                        </span>
+                      </div>
+
+                      <div className="space-y-3 p-3.5 sm:space-y-4 sm:p-4">
+                        <div className="flex gap-3 sm:gap-3.5">
                           <button
                             type="button"
                             onClick={() =>
-                              vaultMatch
-                                ? onOpenDetail(vaultMatch)
-                                : setPreviewMedia({
-                                    media: item.media,
-                                    episodeNote: `Episode ${item.episode} at ${formatAiringClock(item.airingAt)}`,
-                                  })
+                              setPreviewMedia({
+                                media: scheduleSpotlight.media,
+                                episodeNote: `Ep. ${scheduleSpotlight.episode} at ${formatAiringClock(scheduleSpotlight.airingAt)}`,
+                              })
                             }
-                            className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                            className="av-tactile-card aspect-[2/3] w-16 shrink-0 cursor-pointer overflow-hidden rounded-[var(--r-md)] sm:w-20"
                           >
-                            <div className="h-14 w-10 shrink-0 overflow-hidden rounded-[8px] bg-[var(--bg-interactive)] ring-1 ring-[var(--border-subtle)]">
-                              {item.media.coverImage ? (
-                                <img
-                                  src={item.media.coverImage}
-                                  alt=""
-                                  loading="lazy"
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="font-display flex h-full w-full items-center justify-center text-[15px] font-semibold">
-                                  {item.media.title.slice(0, 1).toUpperCase()}
-                                </div>
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span className="truncate text-[14.5px] font-semibold text-[var(--ink-primary)]">
-                                  {item.media.title}
-                                </span>
-                                {vaultMatch && (
-                                  <span className="hidden shrink-0 items-center gap-1 rounded-full bg-[var(--bg-interactive)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)] sm:inline-flex">
-                                    <Check className="h-3 w-3 text-[var(--st-completed)]" />
-                                    Saved
-                                  </span>
-                                )}
+                            {scheduleSpotlight.media.coverImage ? (
+                              <img
+                                src={scheduleSpotlight.media.coverImage}
+                                alt={scheduleSpotlight.media.title}
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              <div className="font-display flex h-full w-full items-center justify-center text-[18px] font-semibold">
+                                {scheduleSpotlight.media.title.slice(0, 1).toUpperCase()}
                               </div>
-                              <div className="truncate text-[12.5px] text-[var(--ink-muted)]">
-                                Episode {item.episode}
-                                {item.media.genre ? ` · ${item.media.genre}` : ""}
-                              </div>
-                            </div>
+                            )}
                           </button>
 
-                          {/* Action */}
-                          <div className="shrink-0">
-                            {vaultMatch ? (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                className="h-8 rounded-full px-3"
-                                onClick={() =>
-                                  countdown.aired
-                                    ? void onIncrement(vaultMatch)
-                                    : onOpenDetail(vaultMatch)
-                                }
-                              >
-                                {countdown.aired ? (
-                                  <>
-                                    <Plus className="h-3.5 w-3.5" />
-                                    <span>Ep. 1</span>
-                                  </>
-                                ) : (
-                                  <span>In vault</span>
-                                )}
-                              </Button>
-                            ) : (
-                              <Button
-                                type="button"
-                                variant="secondary"
-                                size="sm"
-                                disabled={busy}
-                                className="h-8 rounded-full px-3"
-                                onClick={() => void handleQuickPlanClick(item.media)}
-                              >
-                                {busy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <Plus className="h-3.5 w-3.5" />
-                                )}
-                                <span>Plan</span>
-                              </Button>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <h3 className="font-display line-clamp-2 text-[15.5px] font-semibold leading-snug text-[var(--ink-primary)] sm:text-[17px]">
+                              {scheduleSpotlight.media.title}
+                            </h3>
+                            <p className="num text-[11.5px] text-[var(--ink-muted)] sm:text-[12px]">
+                              {formatAiringClock(scheduleSpotlight.airingAt)}
+                            </p>
+                            {scheduleSpotlight.media.description && (
+                              <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--ink-secondary)] sm:line-clamp-3 sm:text-[12.5px]">
+                                {scheduleSpotlight.media.description}
+                              </p>
                             )}
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            )}
 
-            {/* Manga & Manhwa Section */}
-            {formatFilter !== "anime" && (
-              <div className="space-y-8">
-                <section className="space-y-3.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="font-display text-[22px] font-semibold text-[var(--ink-primary)]">
-                      Manga &amp; Manhwa releases
-                      <span className="num ml-2.5 text-[15px] font-medium text-[var(--ink-muted)]">
-                        {scheduledReadingForDay.length}
+                        <div className="flex flex-wrap gap-2">
+                          {(() => {
+                            const vaultMatch = matchVaultEntry(scheduleSpotlight.media);
+                            const aired = formatCountdown(scheduleSpotlight.airingAt).aired;
+                            if (vaultMatch) {
+                              return (
+                                <>
+                                  {aired && (
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      onClick={() => void onIncrement(vaultMatch)}
+                                    >
+                                      <Plus className="h-3.5 w-3.5" />
+                                      <span>Log episode</span>
+                                    </Button>
+                                  )}
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant={aired ? "secondary" : "default"}
+                                    onClick={() => onOpenDetail(vaultMatch)}
+                                  >
+                                    Open in My-Vault
+                                  </Button>
+                                </>
+                              );
+                            }
+                            return (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={addingId === scheduleSpotlight.media.anilistId}
+                                  onClick={() => void handleQuickPlanClick(scheduleSpotlight.media)}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  <span>Add to Planned</span>
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() =>
+                                    setPreviewMedia({
+                                      media: scheduleSpotlight.media,
+                                      episodeNote: `Ep. ${scheduleSpotlight.episode} at ${formatAiringClock(scheduleSpotlight.airingAt)}`,
+                                    })
+                                  }
+                                >
+                                  Preview
+                                </Button>
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {formatFilter !== "anime" && (() => {
+                    const totalDropsCount =
+                      scheduledReadingForDay.length +
+                      scheduledOngoingForDay.length +
+                      liveDropsForDay.length;
+                    const visibleOngoing = dropsExpanded
+                      ? scheduledOngoingForDay
+                      : scheduledOngoingForDay.slice(0, Math.max(0, 6 - scheduledReadingForDay.length));
+                    const remainingLiveSlots = Math.max(
+                      0,
+                      6 - scheduledReadingForDay.length - visibleOngoing.length
+                    );
+                    const visibleLiveDrops = dropsExpanded
+                      ? liveDropsForDay
+                      : liveDropsForDay.slice(0, remainingLiveSlots);
+                    const hiddenCount =
+                      totalDropsCount -
+                      (scheduledReadingForDay.length + visibleOngoing.length + visibleLiveDrops.length);
+
+                    return (
+                    <section className="space-y-3">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h2 className="font-display text-[19px] font-semibold text-[var(--ink-primary)]">
+                          Chapter drops
+                        </h2>
+                        <span className="num text-[12px] text-[var(--ink-muted)]">
+                          {selectedDay.shortLabel} · {totalDropsCount}
+                        </span>
+                      </div>
+
+                      {liveDropsLoading && totalDropsCount === 0 ? (
+                        <div className="av-tactile-card flex items-center gap-2.5 rounded-[var(--r-xl)] px-4 py-4 text-[13px] text-[var(--ink-secondary)]">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          <span>Fetching live MangaDex chapter releases…</span>
+                        </div>
+                      ) : totalDropsCount === 0 ? (
+                        <div className="av-recessed rounded-[var(--r-xl)] border border-dashed border-[var(--border-subtle)] px-4 py-5 text-[13px] text-[var(--ink-secondary)]">
+                          No manga or manhwa releases found for {selectedDay.label}. Set a weekly{" "}
+                          <strong className="text-[var(--ink-primary)]">Release day</strong> in My-Vault or check Today for live drops.
+                        </div>
+                      ) : (
+                        <div className="av-tactile-card divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--r-xl)]">
+                          {scheduledReadingForDay.map((entry) => {
+                            const meta = CONTENT_TYPES[entry.contentType];
+                            const isInferred = !entry.releaseDay && Boolean(inferredDays[entry.id]);
+                            return (
+                              <div
+                                key={entry.id}
+                                style={coverVars(entry.accentColor)}
+                                className="cover-tone flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDetail(entry)}
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                                >
+                                  <ScheduleCoverThumb title={entry.title} coverImage={entry.coverImage} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)] hover:underline">
+                                      {entry.title}
+                                    </div>
+                                    <div className="truncate text-[12px] text-[var(--ink-muted)]">
+                                      {meta.label} · Ch. {entry.currentProgress}
+                                      {entry.totalProgress ? `/${entry.totalProgress}` : ""}
+                                      {isInferred ? " · Est." : ""}
+                                    </div>
+                                  </div>
+                                </button>
+                                <div className="shrink-0">
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    className="h-8 px-3"
+                                    onClick={() => void onIncrement(entry)}
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    <span>Ch. 1</span>
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {visibleOngoing.map((m) => {
+                            const meta = CONTENT_TYPES[m.contentType];
+                            const info = inferredOngoing[m.anilistId];
+                            const vaultMatch = matchVaultEntry(m);
+                            const busy = addingId === m.anilistId;
+                            return (
+                              <div
+                                key={`ongoing-${m.anilistId}`}
+                                style={coverVars(m.accentColor)}
+                                className="cover-tone flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]"
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    vaultMatch
+                                      ? onOpenDetail(vaultMatch)
+                                      : setPreviewMedia({
+                                          media: m,
+                                          episodeNote: info?.latestChapter
+                                            ? `${info.latestChapter} · Weekly est.`
+                                            : "Weekly serializing",
+                                        })
+                                  }
+                                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                                >
+                                  <ScheduleCoverThumb title={m.title} coverImage={m.coverImage} />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)] hover:underline">
+                                      {m.title}
+                                    </div>
+                                    <div className="truncate text-[12px] text-[var(--ink-muted)]">
+                                      {meta.label}
+                                      {info?.latestChapter ? ` · ${info.latestChapter}` : ""} · Weekly est.
+                                    </div>
+                                  </div>
+                                </button>
+                                <div className="shrink-0">
+                                  {vaultMatch ? (
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="sm"
+                                      className="h-8 px-3"
+                                      onClick={() => void onIncrement(vaultMatch)}
+                                    >
+                                      <Plus className="h-3.5 w-3.5" />
+                                      <span>Ch. 1</span>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={busy}
+                                      className="h-8 px-3"
+                                      onClick={() => void handleQuickPlanClick(m)}
+                                    >
+                                      {busy ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <Plus className="h-3.5 w-3.5" />
+                                      )}
+                                      <span>Plan</span>
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {visibleLiveDrops.map((drop) => {
+                            const meta = CONTENT_TYPES[drop.contentType];
+                            const vaultMatch =
+                              (drop.anilistId ? byAniListId.get(drop.anilistId) : undefined) ||
+                              entries.find(
+                                (e) => e.title.trim().toLowerCase() === drop.title.trim().toLowerCase()
+                              );
+                            const ongoingMatch = ongoingReading.find(
+                              (m) =>
+                                (drop.anilistId && m.anilistId === drop.anilistId) ||
+                                m.title.trim().toLowerCase() === drop.title.trim().toLowerCase()
+                            );
+                            const resolvedCover =
+                              vaultMatch?.coverImage || ongoingMatch?.coverImage || drop.coverImage;
+                            const resolvedAccent =
+                              vaultMatch?.accentColor || ongoingMatch?.accentColor;
+                            const rel = formatCountdown(drop.publishedAtUnix).text;
+                            const busy = addingId === drop.chapterId;
+                            const planMedia: AniListSuggestion = ongoingMatch ?? {
+                              anilistId: drop.anilistId || 0,
+                              title: drop.title,
+                              contentType: drop.contentType,
+                              releaseStatus: "ongoing",
+                              totalProgress: null,
+                              coverImage: resolvedCover || "",
+                              anilistUrl: drop.anilistId
+                                ? `https://anilist.co/manga/${drop.anilistId}`
+                                : `https://mangadex.org/title/${drop.mangaId}`,
+                            };
+                            return (
+                              <div
+                                key={drop.chapterId}
+                                style={coverVars(resolvedAccent)}
+                                className="cover-tone flex items-center gap-3 px-3.5 py-2.5 transition-colors hover:bg-[var(--bg-elevated)]"
+                              >
+                                {vaultMatch ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenDetail(vaultMatch)}
+                                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+                                  >
+                                    <ScheduleCoverThumb title={drop.title} coverImage={resolvedCover} />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)] hover:underline">
+                                        {drop.title}
+                                      </div>
+                                      <div className="truncate text-[12px] text-[var(--ink-muted)]">
+                                        {meta.label} · {drop.chapterLabel} · {rel}
+                                      </div>
+                                    </div>
+                                  </button>
+                                ) : (
+                                  <a
+                                    href={drop.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                                  >
+                                    <ScheduleCoverThumb title={drop.title} coverImage={resolvedCover} />
+                                    <div className="min-w-0 flex-1">
+                                      <div className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)] hover:underline">
+                                        {drop.title}
+                                      </div>
+                                      <div className="truncate text-[12px] text-[var(--ink-muted)]">
+                                        {meta.label} · {drop.chapterLabel} · {rel}
+                                      </div>
+                                    </div>
+                                  </a>
+                                )}
+
+                                <div className="shrink-0">
+                                  {vaultMatch ? (
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="sm"
+                                      className="h-8 px-3"
+                                      onClick={() => void onIncrement(vaultMatch)}
+                                    >
+                                      <Plus className="h-3.5 w-3.5" />
+                                      <span>Ch. 1</span>
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      variant="secondary"
+                                      size="sm"
+                                      disabled={busy}
+                                      className="h-8 px-3"
+                                      onClick={() => void handleQuickPlanClick(planMedia, drop.chapterId)}
+                                    >
+                                      {busy ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                      ) : (
+                                        <Plus className="h-3.5 w-3.5" />
+                                      )}
+                                      <span>Plan</span>
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {(hiddenCount > 0 || dropsExpanded) && totalDropsCount > 6 && (
+                            <button
+                              type="button"
+                              onClick={() => setDropsExpanded((prev) => !prev)}
+                              className="block w-full cursor-pointer px-3.5 py-2 text-center text-[12px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+                            >
+                              {dropsExpanded ? "Show fewer" : `Show ${hiddenCount} more drops`}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </section>
+                    );
+                  })()}
+                </aside>
+              </div>
+
+              {/* Serializing Manga & Manhwa Index Grid */}
+              {formatFilter !== "anime" && !myVaultOnly && (
+                <section className="space-y-4 border-t border-[var(--border-subtle)] pt-8">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-2.5">
+                      <span className="font-editorial text-[16px] italic text-[var(--ink-secondary)]">
+                        Ongoing
                       </span>
-                    </h2>
+                      <h2 className="font-display text-[21px] font-semibold text-[var(--ink-primary)]">
+                        Actively serializing
+                      </h2>
+                    </div>
                     <span className="text-[12.5px] text-[var(--ink-muted)]">
-                      {selectedDay.label} weekly chapter reminders
+                      Live Manga &amp; Manhwa
                     </span>
                   </div>
 
-                  {scheduledReadingForDay.length === 0 ? (
-                    <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-6 text-[13.5px] text-[var(--ink-secondary)]">
-                      No manga or manhwa tagged for {selectedDay.label}. Set a weekly{" "}
-                      <strong className="text-[var(--ink-primary)]">Release day</strong> on any
-                      ongoing series in My-Vault to track chapter drops here.
+                  {readingFeedLoading && ongoingReading.length === 0 ? (
+                    <div className="av-tactile-card flex items-center gap-2.5 rounded-[var(--r-xl)] p-5 text-[14px] text-[var(--ink-secondary)]">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Loading ongoing releases…</span>
                     </div>
                   ) : (
-                    <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-                      {scheduledReadingForDay.map((entry) => {
-                        const meta = CONTENT_TYPES[entry.contentType];
-                        return (
-                          <div
-                            key={entry.id}
-                            className="flex items-center gap-3.5 px-4 py-3 transition-colors hover:bg-[var(--bg-elevated)]"
+                    <div className="scrollbar-none -mx-3.5 flex snap-x snap-proximity gap-3 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 xl:grid-cols-5">
+                      {ongoingReading.map((m, idx) => (
+                        <div key={m.anilistId} className="w-[112px] shrink-0 snap-start sm:w-auto">
+                          {renderPosterCard(m, { indexLabel: String(idx + 1).padStart(2, "0") })}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* ================= RECOMMENDATIONS CONTENT ================= */}
+          {tab === "recommendations" && (
+            <div className="space-y-8">
+              {/* Editorial Recommendation Spotlight Split Card */}
+              {recSpotlight && (
+                <section
+                  aria-label="Featured recommendation"
+                  style={coverVars(recSpotlight.media.accentColor)}
+                  className="cover-tone av-tactile-card relative overflow-hidden rounded-[var(--r-xl)] p-3.5 sm:p-7"
+                >
+                  <div aria-hidden="true" className="av-grain pointer-events-none absolute inset-0" />
+                  <div className="relative grid grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,1fr)_164px] sm:gap-6 lg:grid-cols-[minmax(0,1.3fr)_186px]">
+                    <div className="min-w-0 space-y-3 sm:space-y-3.5">
+                      <div className="flex items-start gap-3 sm:block">
+                        {recSpotlight.media.coverImage && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({ media: recSpotlight.media, reason: recSpotlight.reason })
+                            }
+                            aria-label={`Inspect ${recSpotlight.media.title}`}
+                            className="av-tactile-card aspect-[2/3] w-[64px] shrink-0 cursor-pointer overflow-hidden rounded-[var(--r-md)] sm:hidden"
                           >
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail(entry)}
-                              className="h-14 w-10 shrink-0 cursor-pointer overflow-hidden rounded-[8px] bg-[var(--bg-interactive)]"
-                            >
-                              {entry.coverImage ? (
-                                <img
-                                  src={entry.coverImage}
-                                  alt={entry.title}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <div className="font-display flex h-full w-full items-center justify-center text-[15px] font-semibold">
-                                  {entry.title.slice(0, 1).toUpperCase()}
-                                </div>
-                              )}
-                            </button>
+                            <img
+                              src={recSpotlight.media.coverImage}
+                              alt={recSpotlight.media.title}
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                        )}
 
-                            <button
-                              type="button"
-                              onClick={() => onOpenDetail(entry)}
-                              className="min-w-0 flex-1 cursor-pointer text-left"
-                            >
-                              <div className="truncate text-[14.5px] font-semibold text-[var(--ink-primary)] hover:underline">
-                                {entry.title}
-                              </div>
-                              <div className="text-[12.5px] text-[var(--ink-muted)]">
-                                {meta.label} · Ch. {entry.currentProgress}
-                                {entry.totalProgress ? `/${entry.totalProgress}` : ""}
-                              </div>
-                            </button>
+                        <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[12px] font-medium sm:gap-2 sm:text-[13px]">
+                            <span className="font-editorial text-[14px] italic text-[var(--tone)] sm:text-[15.5px]">
+                              {recSpotlight.reason}
+                            </span>
+                            <Badge variant="secondary">
+                              {CONTENT_TYPES[recSpotlight.media.contentType].label}
+                            </Badge>
+                            {recSpotlight.media.averageScore ? (
+                              <span className="num inline-flex items-center gap-1 rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-recessed)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--ink-primary)] sm:px-2 sm:text-[11.5px]">
+                                <Star className="h-3 w-3 fill-current text-[var(--st-on_hold)]" />
+                                {recSpotlight.media.averageScore}%
+                              </span>
+                            ) : null}
+                          </div>
 
-                            <div className="flex shrink-0 items-center gap-1.5">
-                              <Button variant="ghost" size="sm" className="h-8 rounded-full px-2.5" asChild>
-                                <a href={getMangaReadUrl(entry.title)} target="_blank" rel="noreferrer">
-                                  <BookOpen className="h-3.5 w-3.5" />
-                                  <span>Read</span>
-                                </a>
+                          <h2 className="font-display line-clamp-2 text-[19px] font-semibold leading-[1.06] tracking-[-0.03em] head-balance text-[var(--ink-primary)] sm:text-[clamp(1.6rem,3.6vw,2.65rem)] sm:leading-[1.02] sm:tracking-[-0.035em]">
+                            {recSpotlight.media.title}
+                          </h2>
+                        </div>
+                      </div>
+
+                      {recSpotlight.media.description && (
+                        <p className="line-clamp-2 max-w-[64ch] text-[12.5px] leading-relaxed text-[var(--ink-secondary)] sm:line-clamp-3 sm:text-[13.5px]">
+                          {recSpotlight.media.description}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 sm:gap-2.5 sm:pt-1">
+                        {(() => {
+                          const match = matchVaultEntry(recSpotlight.media);
+                          if (match) {
+                            return (
+                              <Button type="button" onClick={() => onOpenDetail(match)}>
+                                Open in My-Vault
+                              </Button>
+                            );
+                          }
+                          return (
+                            <>
+                              <Button
+                                type="button"
+                                disabled={addingId === recSpotlight.media.anilistId}
+                                onClick={() => void handleQuickPlanClick(recSpotlight.media)}
+                              >
+                                <Plus className="h-4 w-4" strokeWidth={2.5} />
+                                <span>Add to Planned</span>
                               </Button>
                               <Button
                                 type="button"
                                 variant="secondary"
-                                size="sm"
-                                className="h-8 rounded-full px-2.5"
-                                onClick={() => void onIncrement(entry)}
+                                onClick={() => onOpenAddWithPrefill(recSpotlight.media)}
                               >
-                                <Plus className="h-3.5 w-3.5" />
-                                <span>1</span>
+                                Customize
                               </Button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-
-                {!myVaultOnly && (
-                  <section className="space-y-4">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="font-display text-[22px] font-semibold text-[var(--ink-primary)]">
-                        Actively serializing
-                      </h2>
-                      <span className="text-[12.5px] text-[var(--ink-muted)]">
-                        Live ongoing Manga &amp; Manhwa
-                      </span>
-                    </div>
-
-                    {readingFeedLoading && ongoingReading.length === 0 ? (
-                      <div className="flex items-center gap-2.5 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-5 text-[14px] text-[var(--ink-secondary)]">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Loading ongoing releases…</span>
+                            </>
+                          );
+                        })()}
+                        {isReadableFormat(recSpotlight.media.contentType) && (() => {
+                          const target =
+                            readTargets[`media-${recSpotlight.media.anilistId}`] ??
+                            getImmediateReadTarget({ title: recSpotlight.media.title });
+                          return (
+                            <Button variant="ghost" asChild title={target.label}>
+                              <a href={target.url} target="_blank" rel="noreferrer">
+                                <BookOpen className="h-4 w-4" />
+                                <span>Read</span>
+                              </a>
+                            </Button>
+                          );
+                        })()}
                       </div>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:grid-cols-5">
-                        {ongoingReading.map((m) => renderPosterCard(m))}
-                      </div>
-                    )}
-                  </section>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* ================= RECOMMENDATIONS CONTENT ================= */}
-        {tab === "recommendations" && (
-          <div className="space-y-7">
-            <div className="scrollbar-none -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
-              {GENRE_OPTIONS.map((genre) => {
-                const active = recGenre === genre;
-                return (
-                  <button
-                    key={genre}
-                    type="button"
-                    onClick={() => setRecGenre(genre)}
-                    className={cn(
-                      "h-7.5 shrink-0 cursor-pointer rounded-full border px-3 text-[12px] font-medium transition-colors",
-                      active
-                        ? "border-[var(--border-strong)] bg-[var(--bg-interactive)] text-[var(--ink-primary)]"
-                        : "border-transparent bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                    )}
-                  >
-                    {genre === "all" ? "All genres" : genre}
-                  </button>
-                );
-              })}
-            </div>
-
-            {recError && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-[var(--accent-danger)] bg-[var(--bg-surface)] px-4 py-3 text-[13.5px] text-[var(--accent-danger)]">
-                <span>{recError}</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setRecRefreshKey((k) => k + 1)}
-                >
-                  Retry
-                </Button>
-              </div>
-            )}
-
-            {recLoading ? (
-              <div className="flex items-center gap-2.5 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6 text-[14px] text-[var(--ink-secondary)]">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Curating recommendations from AniList…</span>
-              </div>
-            ) : (
-              <div className="space-y-10">
-                {remainingVaultRecs.length > 0 && (
-                  <section className="space-y-4">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h2 className="font-display text-[22px] font-semibold text-[var(--ink-primary)]">
-                        Paired with your vault
-                      </h2>
-                      <span className="num text-[13px] text-[var(--ink-muted)]">
-                        {remainingVaultRecs.length} picks
-                      </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                      {remainingVaultRecs.map((item) =>
-                        renderPosterCard(item.media, {
-                          subtitle: item.basedOnTitle
-                            ? `Like ${item.basedOnTitle}`
-                            : undefined,
-                        })
-                      )}
-                    </div>
-                  </section>
-                )}
 
-                <section className="space-y-4">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="font-display text-[22px] font-semibold text-[var(--ink-primary)]">
-                      {recMode === "for_you"
-                        ? recGenre !== "all"
-                          ? `Top ${recGenre}`
-                          : topGenres.length > 0
-                            ? `More in ${topGenres[0]}`
-                            : "Acclaimed picks"
-                        : recMode === "trending"
-                          ? "Trending now"
-                          : "Highest rated"}
-                    </h2>
-                    {recMode === "for_you" && topGenres.length > 1 && recGenre === "all" && (
-                      <span className="text-[12.5px] text-[var(--ink-muted)]">
-                        Favorite genres: {topGenres.join(", ")}
-                      </span>
+                    {recSpotlight.media.coverImage && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewMedia({ media: recSpotlight.media, reason: recSpotlight.reason })
+                        }
+                        className="av-tactile-card hidden aspect-[2/3] w-full cursor-pointer overflow-hidden rounded-[var(--r-lg)] sm:block"
+                      >
+                        <img
+                          src={recSpotlight.media.coverImage}
+                          alt={recSpotlight.media.title}
+                          className="av-poster-img h-full w-full object-cover"
+                        />
+                      </button>
                     )}
                   </div>
+                </section>
+              )}
 
-                  {remainingDiscover.length === 0 ? (
-                    <div className="rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-5 py-12 text-center">
-                      <Compass className="mx-auto h-6 w-6 text-[var(--ink-muted)]" />
-                      <p className="font-display mt-2 text-[17px] font-semibold">
-                        No matching picks found
-                      </p>
-                      <p className="mt-1 text-[13.5px] text-[var(--ink-secondary)]">
-                        Try switching formats or selecting another genre.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-                      {remainingDiscover.map((m) =>
-                        renderPosterCard(m, {
-                          subtitle:
-                            recMode === "for_you" && topGenres.length > 0 && recGenre === "all"
-                              ? `${topGenres[0]} pick`
-                              : undefined,
-                        })
+              {/* Genre filter rail */}
+              <div className="scrollbar-none -mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
+                {GENRE_OPTIONS.map((genre) => {
+                  const active = recGenre === genre;
+                  return (
+                    <button
+                      key={genre}
+                      type="button"
+                      onClick={() => setRecGenre(genre)}
+                      className={cn(
+                        "h-7.5 shrink-0 cursor-pointer rounded-[var(--r-sm)] border px-3 text-[12px] font-medium transition-all",
+                        active
+                          ? "av-keycap text-[var(--ink-primary)]"
+                          : "border-transparent bg-[var(--bg-recessed)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                      )}
+                    >
+                      {genre === "all" ? "All genres" : genre}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {recError && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--r-lg)] border border-[var(--accent-danger)] bg-[var(--bg-surface)] px-4 py-3 text-[13.5px] text-[var(--accent-danger)]">
+                  <span>{recError}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setRecRefreshKey((k) => k + 1)}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              )}
+
+              {recLoading ? (
+                <div className="av-tactile-card flex items-center gap-2.5 rounded-[var(--r-xl)] p-6 text-[14px] text-[var(--ink-secondary)]">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Curating recommendations from AniList…</span>
+                </div>
+              ) : (
+                <div className="space-y-10">
+                  {remainingVaultRecs.length > 0 && (
+                    <section className="space-y-4 border-t border-[var(--border-subtle)] pt-8">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-2.5">
+                          <span className="font-editorial text-[16px] italic text-[var(--ink-secondary)]">
+                            Curated
+                          </span>
+                          <h2 className="font-display text-[21px] font-semibold text-[var(--ink-primary)]">
+                            Paired with your vault
+                          </h2>
+                        </div>
+                        <span className="num text-[13px] text-[var(--ink-muted)]">
+                          {remainingVaultRecs.length} picks
+                        </span>
+                      </div>
+                      <div className="scrollbar-none -mx-3.5 flex snap-x snap-proximity gap-3 overflow-x-auto px-3.5 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 sm:overflow-visible sm:px-0 sm:pb-0 md:grid-cols-4 xl:grid-cols-5">
+                        {remainingVaultRecs.map((item, idx) => (
+                          <div key={item.media.anilistId} className="w-[112px] shrink-0 snap-start sm:w-auto">
+                            {renderPosterCard(item.media, {
+                              indexLabel: String(idx + 1).padStart(2, "0"),
+                              subtitle: item.basedOnTitle
+                                ? `Like ${item.basedOnTitle}`
+                                : undefined,
+                            })}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
+
+                  <section className="space-y-4 border-t border-[var(--border-subtle)] pt-8">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5">
+                        <span className="font-editorial text-[16px] italic text-[var(--ink-secondary)]">
+                          Index
+                        </span>
+                        <h2 className="font-display text-[21px] font-semibold text-[var(--ink-primary)]">
+                          {recMode === "for_you"
+                            ? recGenre !== "all"
+                              ? `Top ${recGenre}`
+                              : topGenres.length > 0
+                                ? `More in ${topGenres[0]}`
+                                : "Acclaimed picks"
+                            : recMode === "trending"
+                              ? "Trending now"
+                              : "Highest rated"}
+                        </h2>
+                      </div>
+                      {recMode === "for_you" && topGenres.length > 1 && recGenre === "all" && (
+                        <span className="text-[12.5px] text-[var(--ink-muted)]">
+                          Favorite genres: {topGenres.join(", ")}
+                        </span>
                       )}
                     </div>
-                  )}
-                </section>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+
+                    {remainingDiscover.length === 0 ? (
+                      <div className="av-recessed rounded-[var(--r-xl)] border border-dashed border-[var(--border-strong)] px-5 py-12 text-center">
+                        <Compass className="mx-auto h-6 w-6 text-[var(--ink-muted)]" />
+                        <p className="font-display mt-2 text-[17px] font-semibold">
+                          No matching picks found
+                        </p>
+                        <p className="mt-1 text-[13.5px] text-[var(--ink-secondary)]">
+                          Try switching formats or selecting another genre.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-3 gap-x-2.5 gap-y-5 sm:grid-cols-3 sm:gap-x-5 sm:gap-y-7 md:grid-cols-4 xl:grid-cols-5">
+                        {remainingDiscover.map((m, idx) =>
+                          renderPosterCard(m, {
+                            indexLabel: String(idx + 1).padStart(2, "0"),
+                            subtitle:
+                              recMode === "for_you" && topGenres.length > 0 && recGenre === "all"
+                                ? `${topGenres[0]} pick`
+                                : undefined,
+                          })
+                        )}
+                      </div>
+                    )}
+                  </section>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Media Preview Modal */}
       <Dialog
@@ -1576,18 +2086,22 @@ export function AniVaultView({
 
               <DialogFooter className="flex-wrap justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  {isReadableFormat(previewMedia.media.contentType) && (
-                    <Button variant="secondary" asChild>
-                      <a
-                        href={getMangaReadUrl(previewMedia.media.title)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <BookOpen className="h-4 w-4" />
-                        <span>Read</span>
-                      </a>
-                    </Button>
-                  )}
+                  {isReadableFormat(previewMedia.media.contentType) && (() => {
+                    const target =
+                      readTargets[`media-${previewMedia.media.anilistId}`] ??
+                      getImmediateReadTarget({
+                        title: previewMedia.media.title,
+                        readUrl: previewVaultMatch?.readUrl,
+                      });
+                    return (
+                      <Button variant="secondary" asChild title={target.label}>
+                        <a href={target.url} target="_blank" rel="noreferrer">
+                          <BookOpen className="h-4 w-4" />
+                          <span>{target.source === "mangadex_chapter" ? target.badge : "Read"}</span>
+                        </a>
+                      </Button>
+                    );
+                  })()}
                   <Button variant="ghost" asChild>
                     <a href={previewMedia.media.anilistUrl} target="_blank" rel="noreferrer">
                       <span>AniList</span>

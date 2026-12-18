@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { ArrowUpRight } from "lucide-react";
 import type { NavSection } from "@/types/library";
 
 interface LibraryPulseProps {
@@ -8,84 +8,44 @@ interface LibraryPulseProps {
 }
 
 export function LibraryPulse({ counts, averageRating, onSelect }: LibraryPulseProps) {
-  const segments: Array<{ id: NavSection; label: string; value: number; color: string }> = [
-    { id: "watching", label: "Watching", value: counts.watching, color: "var(--st-watching)" },
-    { id: "reading", label: "Reading", value: counts.reading, color: "var(--st-reading)" },
-    { id: "planned", label: "Planned", value: counts.planned, color: "var(--st-planned)" },
-    { id: "on_hold", label: "On hold", value: counts.on_hold, color: "var(--st-on_hold)" },
-    { id: "completed", label: "Completed", value: counts.completed, color: "var(--st-completed)" },
-    { id: "dropped", label: "Dropped", value: counts.dropped, color: "var(--st-dropped)" },
-  ];
-  const sum = segments.reduce((a, s) => a + s.value, 0);
-
   return (
     <section
-      aria-label="Library shelves"
-      className="space-y-4 rounded-[var(--r-xl)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-4 sm:px-6 sm:py-5"
+      aria-label="Archive shelf ledger"
+      className="av-tactile-card overflow-hidden rounded-[var(--r-xl)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5 sm:py-4">
         <button
           type="button"
           onClick={() => onSelect("library")}
-          className="group flex cursor-pointer items-baseline gap-2.5 text-left"
+          className="group flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 text-left"
         >
-          <span className="num font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--ink-primary)]">
-            {counts.library}
-          </span>
-          <span className="text-[14px] text-[var(--ink-secondary)] transition-colors group-hover:text-[var(--ink-primary)]">
-            {counts.library === 1 ? "title in vault" : "titles in vault"}
-          </span>
-          {averageRating !== null && (
-            <span className="num ml-1 rounded-full bg-[var(--bg-elevated)] px-2.5 py-0.5 text-[12.5px] font-medium text-[var(--ink-secondary)]">
-              {averageRating.toFixed(1)} avg
+          <div className="min-w-0">
+            <span className="font-editorial block text-[13px] italic leading-tight text-[var(--ink-secondary)]">
+              Vault Ledger
             </span>
-          )}
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="num font-display text-[26px] font-semibold leading-none tracking-[-0.04em] text-[var(--ink-primary)] sm:text-[30px]">
+                {counts.library}
+              </span>
+              <span className="truncate text-[12.5px] text-[var(--ink-secondary)] transition-colors group-hover:text-[var(--ink-primary)] sm:text-[13px]">
+                {counts.library === 1 ? "title cataloged" : "titles cataloged"}
+              </span>
+            </div>
+          </div>
+
+          <ArrowUpRight className="h-4 w-4 shrink-0 text-[var(--ink-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--ink-primary)]" />
         </button>
 
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
-          {segments.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              data-stat-cell={s.id}
-              onClick={() => onSelect(s.id)}
-              className={cn(
-                "group inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] transition-colors hover:bg-[var(--bg-elevated)] sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[13px]",
-                s.value === 0 && "opacity-55"
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ background: s.color }}
-              />
-              <span className="text-[var(--ink-secondary)] group-hover:text-[var(--ink-primary)]">
-                {s.label}
-              </span>
-              <span className="num font-semibold text-[var(--ink-primary)]">{s.value}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div
-        className="flex h-1.5 w-full gap-[3px] overflow-hidden rounded-full bg-[var(--bg-elevated)] [contain:layout]"
-        role="img"
-        aria-label={segments
-          .filter((s) => s.value > 0)
-          .map((s) => `${s.value} ${s.label.toLowerCase()}`)
-          .join(", ")}
-      >
-        {sum > 0 &&
-          segments
-            .filter((s) => s.value > 0)
-            .map((s) => (
-              <span
-                key={s.id}
-                className="h-full rounded-full transition-[flex-grow] duration-500"
-                style={{ flexGrow: s.value, flexBasis: 0, minWidth: 10, background: s.color }}
-              />
-            ))}
+        {averageRating !== null && (
+          <div className="shrink-0 border-l border-[var(--border-subtle)] pl-4 text-right">
+            <span className="block text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--ink-muted)]">
+              Mean
+            </span>
+            <span className="num font-display mt-0.5 block text-[20px] font-semibold leading-none tracking-[-0.03em] text-[var(--ink-primary)] sm:text-[22px]">
+              {averageRating.toFixed(1)}
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );
