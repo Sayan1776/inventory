@@ -212,7 +212,7 @@ export function SettingsDialog({
           )}
 
           <div className="num text-[12px] text-[var(--ink-muted)]">
-            AniVault v1.1.1
+            AniVault v2.0.1
           </div>
         </div>
       </DialogContent>
