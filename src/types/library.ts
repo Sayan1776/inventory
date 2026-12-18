@@ -14,6 +14,10 @@ export type ReleaseStatus =
   | "upcoming"
   | "hiatus";
 
+export type AppRealm = "anivault" | "my_vault";
+
+export type AniVaultTab = "schedule" | "recommendations";
+
 export type NavSection =
   | "overview"
   | "library"
@@ -23,6 +27,22 @@ export type NavSection =
   | "on_hold"
   | "dropped"
   | "planned";
+
+export type Weekday = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
+
+export const WEEKDAYS: Array<{ id: Weekday; label: string; shortLabel: string }> = [
+  { id: "sun", label: "Sunday", shortLabel: "Sun" },
+  { id: "mon", label: "Monday", shortLabel: "Mon" },
+  { id: "tue", label: "Tuesday", shortLabel: "Tue" },
+  { id: "wed", label: "Wednesday", shortLabel: "Wed" },
+  { id: "thu", label: "Thursday", shortLabel: "Thu" },
+  { id: "fri", label: "Friday", shortLabel: "Fri" },
+  { id: "sat", label: "Saturday", shortLabel: "Sat" },
+];
+
+export function getWeekdayId(date: Date = new Date()): Weekday {
+  return WEEKDAYS[date.getDay()].id;
+}
 
 export type SortKey = "updated" | "title" | "rating" | "progress";
 export type ViewMode = "grid" | "list";
@@ -60,6 +80,7 @@ export interface LibraryEntry {
   activeSeasonId?: string;
   genre?: string;
   rating?: number | null;
+  releaseDay?: Weekday;
   updatedAt: string;
   notes?: string;
   isSample?: boolean;
@@ -130,6 +151,15 @@ export function getPersonalStatusLabel(
   if (status === "in_progress") return CONTENT_TYPES[type].activeVerb;
   if (status === "planned") return CONTENT_TYPES[type].planLabel;
   return PERSONAL_STATUS_META[status].label;
+}
+
+export function normalizeRating(value: number): number {
+  const clamped = Math.min(10, Math.max(1, value));
+  return Math.round(clamped * 10) / 10;
+}
+
+export function formatRating(value: number): string {
+  return normalizeRating(value).toFixed(1);
 }
 
 export function getProgressRatio(entry: LibraryEntry): number {

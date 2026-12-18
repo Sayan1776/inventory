@@ -13,6 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { RatingSlider } from "@/components/ui/rating-slider";
 import {
   Sheet,
   SheetContent,
@@ -42,6 +43,7 @@ import {
   getUnitNoun,
   hasSeasons,
   isReadableFormat,
+  WEEKDAYS,
   type LibraryEntry,
   type PersonalStatus,
   type SeasonEntry,
@@ -77,8 +79,8 @@ export function EntryDetailDrawer({
   const [syncedEntry, setSyncedEntry] = useState<LibraryEntry | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [draftProgress, setDraftProgress] = useState("0");
+  const [draftTotal, setDraftTotal] = useState("");
   const [draftNotes, setDraftNotes] = useState("");
-  const [hoverRating, setHoverRating] = useState<number | null>(null);
 
   const [addSeasonOpen, setAddSeasonOpen] = useState(false);
   const [newSeasonLabel, setNewSeasonLabel] = useState("");
@@ -94,9 +96,10 @@ export function EntryDetailDrawer({
     setSyncedEntry(propEntry);
     const activeS = getActiveSeason(propEntry);
     setDraftProgress(String(activeS ? activeS.currentProgress : propEntry.currentProgress));
+    const activeTot = activeS ? activeS.totalProgress : propEntry.totalProgress;
+    setDraftTotal(activeTot !== null && activeTot !== undefined ? String(activeTot) : "");
     setDraftNotes(propEntry.notes || "");
     if (propEntry.id !== syncedEntry?.id) {
-      setHoverRating(null);
       setConfirmDelete(false);
       setAddSeasonOpen(false);
       setNewSeasonLabel("");
@@ -192,6 +195,62 @@ export function EntryDetailDrawer({
           : {};
       await onUpdateEntry(entry.id, {
         currentProgress: clamped,
+        ...autoComplete,
+      });
+    }
+  };
+
+  const commitTotalInput = async () => {
+    const raw = draftTotal.trim();
+    let parsed: number | null = null;
+    if (raw !== "") {
+      const n = Number.parseInt(raw, 10);
+      if (Number.isNaN(n) || n < 1) {
+        setDraftTotal(
+          displayTotal !== null && displayTotal !== undefined ? String(displayTotal) : ""
+        );
+        return;
+      }
+      parsed = n;
+    }
+
+    const savedTotal =
+      nested && activeSeason
+        ? (activeSeason.totalProgress ?? null)
+        : (entry.totalProgress ?? null);
+
+    if (parsed === savedTotal) return;
+
+    if (nested && entry.seasons && activeSeason) {
+      const nextProgress =
+        parsed !== null
+          ? Math.min(activeSeason.currentProgress, parsed)
+          : activeSeason.currentProgress;
+      let nextSeasonStatus = activeSeason.personalStatus;
+      if (parsed !== null && nextProgress >= parsed && nextSeasonStatus === "in_progress") {
+        nextSeasonStatus = "completed";
+      }
+      const nextSeasons = entry.seasons.map((s) =>
+        s.id === activeSeason.id
+          ? {
+              ...s,
+              totalProgress: parsed,
+              currentProgress: nextProgress,
+              personalStatus: nextSeasonStatus,
+            }
+          : s
+      );
+      await onUpdateEntry(entry.id, computeSeriesRollup(nextSeasons, activeSeason.id));
+    } else {
+      const nextProgress =
+        parsed !== null ? Math.min(entry.currentProgress, parsed) : entry.currentProgress;
+      const autoComplete =
+        parsed !== null && nextProgress >= parsed && entry.personalStatus === "in_progress"
+          ? { personalStatus: "completed" as PersonalStatus }
+          : {};
+      await onUpdateEntry(entry.id, {
+        totalProgress: parsed,
+        ...(nextProgress !== entry.currentProgress ? { currentProgress: nextProgress } : {}),
         ...autoComplete,
       });
     }
@@ -373,7 +432,6 @@ export function EntryDetailDrawer({
       : displayProgress > 0
         ? 0.4
         : 0;
-  const shownRating = hoverRating ?? entry.rating ?? 0;
 
   return (
     <>
@@ -507,6 +565,28 @@ export function EntryDetailDrawer({
                   </span>
                 </Button>
               </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-3">
+                <label
+                  htmlFor="drawer-total-input"
+                  className="min-w-0 truncate text-[12.5px] font-medium text-[var(--ink-secondary)]"
+                >
+                  Total {noun}s{nested && activeSeason ? ` · ${activeSeason.label}` : ""}
+                </label>
+                <Input
+                  id="drawer-total-input"
+                  type="number"
+                  min={1}
+                  value={draftTotal}
+                  onChange={(e) => setDraftTotal(e.target.value)}
+                  onBlur={() => void commitTotalInput()}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  placeholder="TBA"
+                  className="num h-8 w-24 shrink-0 text-center text-[13px]"
+                />
+              </div>
             </div>
 
             {/* Nested Seasons / Parts */}
@@ -553,6 +633,11 @@ export function EntryDetailDrawer({
                           type="button"
                           onClick={() => {
                             setDraftProgress(String(s.currentProgress));
+                            setDraftTotal(
+                              s.totalProgress !== null && s.totalProgress !== undefined
+                                ? String(s.totalProgress)
+                                : ""
+                            );
                             void onUpdateEntry(entry.id, { activeSeasonId: s.id });
                           }}
                           className="min-w-0 flex-1 cursor-pointer text-left"
@@ -571,7 +656,7 @@ export function EntryDetailDrawer({
                             <span>{getShortStatusLabel(s.personalStatus, entry.contentType)}</span>
                             <span className="num text-[var(--ink-secondary)]">
                               {meta.unitLabel} {s.currentProgress}
-                              {s.totalProgress ? `/${s.totalProgress}` : ""}
+                              {s.totalProgress ? `/${s.totalProgress}` : " / TBA"}
                             </span>
                             {s.seasonYear ? <span>{s.seasonYear}</span> : null}
                           </div>
@@ -789,44 +874,57 @@ export function EntryDetailDrawer({
               </div>
             )}
 
-            {/* Rating */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between text-[13px]">
-                <span className="font-medium text-[var(--ink-secondary)]">Your rating</span>
-                <span className="num font-semibold text-[var(--ink-primary)]">
-                  {shownRating ? `${shownRating} / 10` : "Not rated"}
-                </span>
-              </div>
-              <div
-                className="grid grid-cols-10 gap-1.5"
-                role="group"
-                aria-label="Personal rating"
-                onMouseLeave={() => setHoverRating(null)}
-              >
-                {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => {
-                  const selected = entry.rating === num;
-                  const filled = num <= shownRating;
-                  return (
+            {/* Weekly release day (great for Manga/Manhwa schedule tracking) */}
+            {(readable || entry.releaseDay || entry.releaseStatus === "airing" || entry.releaseStatus === "ongoing") && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[13px]">
+                  <span className="font-medium text-[var(--ink-secondary)]">
+                    Weekly release day
+                  </span>
+                  {entry.releaseDay && (
                     <button
-                      key={num}
                       type="button"
-                      onMouseEnter={() => setHoverRating(num)}
-                      onClick={() => onUpdateEntry(entry.id, { rating: selected ? null : num })}
-                      aria-label={`Rate ${num} out of 10`}
-                      aria-pressed={selected}
-                      className={cn(
-                        "num h-9 cursor-pointer rounded-[10px] text-[13px] font-medium transition-colors duration-100",
-                        filled
-                          ? "bg-[var(--tone)] text-[var(--bg-canvas)]"
-                          : "bg-[var(--bg-elevated)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                      )}
+                      onClick={() => void onUpdateEntry(entry.id, { releaseDay: undefined })}
+                      className="cursor-pointer text-[12px] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                     >
-                      {num}
+                      Clear
                     </button>
-                  );
-                })}
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((wd) => {
+                    const active = entry.releaseDay === wd.id;
+                    return (
+                      <button
+                        key={wd.id}
+                        type="button"
+                        onClick={() =>
+                          void onUpdateEntry(entry.id, {
+                            releaseDay: active ? undefined : wd.id,
+                          })
+                        }
+                        className={cn(
+                          "h-8 cursor-pointer rounded-full border px-3 text-[12.5px] font-medium transition-colors",
+                          active
+                            ? "border-[var(--tone)] bg-[color-mix(in_oklab,var(--tone)_16%,transparent)] text-[var(--ink-primary)]"
+                            : "border-[var(--border-subtle)] bg-transparent text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)]"
+                        )}
+                      >
+                        {wd.shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
+
+            {/* Rating */}
+            <RatingSlider
+              id="drawer-rating-slider"
+              label="Your rating"
+              value={entry.rating ?? null}
+              onCommit={(next) => void onUpdateEntry(entry.id, { rating: next })}
+            />
 
             {/* Notes */}
             <div className="space-y-2">

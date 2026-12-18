@@ -18,6 +18,80 @@ export interface AniListSuggestion {
   seasonYear?: number;
 }
 
+export interface AniListDiscoveryMedia extends AniListSuggestion {
+  averageScore?: number | null;
+  description?: string;
+  popularity?: number;
+}
+
+export interface AiringScheduleItem {
+  scheduleId: number;
+  airingAt: number;
+  episode: number;
+  media: AniListDiscoveryMedia;
+}
+
+export interface RecommendationItem {
+  media: AniListDiscoveryMedia;
+  score: number;
+  basedOnTitle?: string;
+}
+
+const CACHE_TTL_MS = 10 * 60 * 1000;
+const aniCache = new Map<string, { expiresAt: number; data: unknown }>();
+
+async function postAniList<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  cacheKey?: string
+): Promise<T> {
+  if (cacheKey) {
+    const hit = aniCache.get(cacheKey);
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.data as T;
+    }
+  }
+
+  const res = await fetch(ANILIST_ENDPOINT, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ query, variables }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`AniList request returned HTTP ${res.status}`);
+  }
+
+  const json = (await res.json()) as { data?: T; errors?: Array<{ message?: string }> };
+  if (json.errors?.length && !json.data) {
+    throw new Error(json.errors[0]?.message || "AniList returned an error");
+  }
+
+  const data = json.data as T;
+  if (cacheKey) {
+    aniCache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, data });
+  }
+  return data;
+}
+
+function stripHtml(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const cleaned = raw
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return cleaned || undefined;
+}
+
 interface AniListRawMedia {
   id: number;
   type: "ANIME" | "MANGA";
@@ -29,6 +103,10 @@ interface AniListRawMedia {
   siteUrl?: string;
   countryOfOrigin?: string;
   seasonYear?: number;
+  averageScore?: number | null;
+  popularity?: number;
+  description?: string | null;
+  isAdult?: boolean;
   title?: {
     english?: string | null;
     romaji?: string | null;
@@ -164,6 +242,292 @@ export async function searchAniListMedia(
   const json = await res.json();
   const list: AniListRawMedia[] = json?.data?.Page?.media ?? [];
   return list.map(mapAniListMedia);
+}
+
+export function mapAniListDiscoveryMedia(media: AniListRawMedia): AniListDiscoveryMedia {
+  return {
+    ...mapAniListMedia(media),
+    averageScore: media.averageScore ?? null,
+    popularity: media.popularity,
+    description: stripHtml(media.description),
+  };
+}
+
+export async function fetchWeeklyAnimeSchedule(
+  startUnix: number,
+  endUnix: number
+): Promise<AiringScheduleItem[]> {
+  const cacheKey = `schedule:${Math.floor(startUnix / 300)}:${Math.floor(endUnix / 300)}`;
+  const gql = `
+    query ($page: Int, $greater: Int, $lesser: Int) {
+      Page(page: $page, perPage: 50) {
+        pageInfo {
+          hasNextPage
+        }
+        airingSchedules(airingAt_greater: $greater, airingAt_lesser: $lesser, sort: TIME) {
+          id
+          airingAt
+          episode
+          media {
+            id
+            type
+            format
+            status
+            episodes
+            genres
+            siteUrl
+            countryOfOrigin
+            seasonYear
+            averageScore
+            popularity
+            description(asHtml: false)
+            isAdult
+            title {
+              romaji
+              english
+              native
+            }
+            coverImage {
+              extraLarge
+              large
+              color
+            }
+            bannerImage
+          }
+        }
+      }
+    }
+  `;
+
+  type ScheduleResp = {
+    Page?: {
+      pageInfo?: { hasNextPage?: boolean };
+      airingSchedules?: Array<{
+        id: number;
+        airingAt: number;
+        episode: number;
+        media?: AniListRawMedia | null;
+      }>;
+    };
+  };
+
+  const results: AiringScheduleItem[] = [];
+  for (let page = 1; page <= 2; page++) {
+    const data = await postAniList<ScheduleResp>(
+      gql,
+      { page, greater: startUnix, lesser: endUnix },
+      `${cacheKey}:p${page}`
+    );
+    const list = data?.Page?.airingSchedules ?? [];
+    for (const row of list) {
+      if (!row.media || row.media.isAdult) continue;
+      results.push({
+        scheduleId: row.id,
+        airingAt: row.airingAt,
+        episode: row.episode,
+        media: mapAniListDiscoveryMedia(row.media),
+      });
+    }
+    if (!data?.Page?.pageInfo?.hasNextPage) break;
+  }
+
+  return results;
+}
+
+export async function fetchDiscoveryMedia(opts: {
+  format: ContentType | "all";
+  mode: "trending" | "top_rated" | "releasing";
+  genre?: string;
+  perPage?: number;
+}): Promise<AniListDiscoveryMedia[]> {
+  const { format, mode, genre, perPage = 24 } = opts;
+  const cacheKey = `discover:${format}:${mode}:${genre || "all"}:${perPage}`;
+  const gql = `
+    query ($type: MediaType, $country: CountryCode, $status: MediaStatus, $genre: String, $sort: [MediaSort], $perPage: Int) {
+      Page(page: 1, perPage: $perPage) {
+        media(
+          type: $type
+          countryOfOrigin: $country
+          status: $status
+          genre: $genre
+          sort: $sort
+          isAdult: false
+        ) {
+          id
+          type
+          format
+          status
+          episodes
+          chapters
+          genres
+          siteUrl
+          countryOfOrigin
+          seasonYear
+          averageScore
+          popularity
+          description(asHtml: false)
+          isAdult
+          title {
+            romaji
+            english
+            native
+          }
+          coverImage {
+            extraLarge
+            large
+            color
+          }
+          bannerImage
+        }
+      }
+    }
+  `;
+
+  const sort =
+    mode === "top_rated"
+      ? ["SCORE_DESC", "POPULARITY_DESC"]
+      : mode === "releasing"
+        ? ["TRENDING_DESC", "POPULARITY_DESC"]
+        : ["TRENDING_DESC", "SCORE_DESC"];
+
+  const variables: Record<string, unknown> = {
+    perPage,
+    sort,
+  };
+  if (mode === "releasing") variables.status = "RELEASING";
+  if (genre && genre !== "all") variables.genre = genre;
+
+  if (format === "anime") {
+    variables.type = "ANIME";
+  } else if (format === "manga") {
+    variables.type = "MANGA";
+    variables.country = "JP";
+  } else if (format === "manhwa") {
+    variables.type = "MANGA";
+    variables.country = "KR";
+  }
+
+  const data = await postAniList<{ Page?: { media?: AniListRawMedia[] } }>(
+    gql,
+    variables,
+    cacheKey
+  );
+  return (data?.Page?.media ?? [])
+    .filter((m) => !m.isAdult)
+    .map(mapAniListDiscoveryMedia);
+}
+
+export async function fetchVaultRecommendations(
+  seeds: Array<{ anilistId: number; title: string; rating?: number | null }>,
+  filterType: ContentType | "all",
+  excludeIds: Set<number>,
+  excludeTitles: Set<string>
+): Promise<RecommendationItem[]> {
+  const uniqueSeeds = seeds
+    .filter((s) => Number.isFinite(s.anilistId))
+    .slice(0, 5);
+  if (uniqueSeeds.length === 0) return [];
+
+  const seedIds = uniqueSeeds.map((s) => s.anilistId);
+  const seedTitleById = new Map(uniqueSeeds.map((s) => [s.anilistId, s.title]));
+  const cacheKey = `recs:${seedIds.join(",")}:${filterType}`;
+
+  const gql = `
+    query ($ids: [Int]) {
+      Page(page: 1, perPage: 6) {
+        media(id_in: $ids, isAdult: false) {
+          id
+          title {
+            english
+            romaji
+            native
+          }
+          recommendations(perPage: 10, sort: RATING_DESC) {
+            nodes {
+              rating
+              mediaRecommendation {
+                id
+                type
+                format
+                status
+                episodes
+                chapters
+                genres
+                siteUrl
+                countryOfOrigin
+                seasonYear
+                averageScore
+                popularity
+                description(asHtml: false)
+                isAdult
+                title {
+                  romaji
+                  english
+                  native
+                }
+                coverImage {
+                  extraLarge
+                  large
+                  color
+                }
+                bannerImage
+              }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  type RecResp = {
+    Page?: {
+      media?: Array<{
+        id: number;
+        title?: { english?: string | null; romaji?: string | null; native?: string | null };
+        recommendations?: {
+          nodes?: Array<{
+            rating?: number | null;
+            mediaRecommendation?: AniListRawMedia | null;
+          }>;
+        };
+      }>;
+    };
+  };
+
+  const data = await postAniList<RecResp>(gql, { ids: seedIds }, cacheKey);
+  const byRecId = new Map<number, RecommendationItem>();
+
+  for (const source of data?.Page?.media ?? []) {
+    const sourceTitle =
+      seedTitleById.get(source.id) ||
+      source.title?.english ||
+      source.title?.romaji ||
+      "your library";
+    for (const node of source.recommendations?.nodes ?? []) {
+      const raw = node.mediaRecommendation;
+      if (!raw || raw.isAdult) continue;
+      const mapped = mapAniListDiscoveryMedia(raw);
+      if (filterType !== "all" && mapped.contentType !== filterType) continue;
+      if (excludeIds.has(mapped.anilistId)) continue;
+      if (excludeTitles.has(mapped.title.trim().toLowerCase())) continue;
+
+      const voteScore = Math.max(1, node.rating ?? 1);
+      const existing = byRecId.get(mapped.anilistId);
+      if (existing) {
+        existing.score += voteScore + 15;
+      } else {
+        byRecId.set(mapped.anilistId, {
+          media: mapped,
+          score: voteScore + ((mapped.averageScore ?? 0) > 75 ? 5 : 0),
+          basedOnTitle: sourceTitle,
+        });
+      }
+    }
+  }
+
+  return Array.from(byRecId.values())
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 24);
 }
 
 export interface AniListSeasonCandidate extends AniListSuggestion {

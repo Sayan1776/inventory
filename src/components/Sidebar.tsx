@@ -1,20 +1,25 @@
 import {
   BookOpen,
   Bookmark,
+  CalendarDays,
   CheckCircle2,
   Home,
   Library,
   MonitorPlay,
   PauseCircle,
   Settings,
+  Sparkles,
   XCircle,
 } from "lucide-react";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { cn } from "@/lib/utils";
-import type { NavSection, ThemeMode } from "@/types/library";
+import type { AniVaultTab, AppRealm, NavSection, ThemeMode } from "@/types/library";
 
 interface SidebarProps {
+  realm: AppRealm;
+  aniVaultTab: AniVaultTab;
   activeSection: NavSection;
+  onSelectAniVault: (tab: AniVaultTab) => void;
   onSelectSection: (section: NavSection) => void;
   counts: Record<NavSection, number>;
   themeMode: ThemeMode;
@@ -26,8 +31,8 @@ interface SidebarProps {
 
 type NavItem = { id: NavSection; label: string; icon: typeof Home; color?: string };
 
-const PRIMARY_ITEMS: NavItem[] = [
-  { id: "overview", label: "Home", icon: Home },
+const VAULT_PRIMARY_ITEMS: NavItem[] = [
+  { id: "overview", label: "Overview", icon: Home },
   { id: "library", label: "Library", icon: Library },
 ];
 
@@ -41,15 +46,18 @@ const SHELF_ITEMS: NavItem[] = [
 ];
 
 export function SidebarContent({
+  realm,
+  aniVaultTab,
   activeSection,
+  onSelectAniVault,
   onSelectSection,
   counts,
   onOpenSettings,
   backendConnected,
 }: SidebarProps) {
-  const renderItem = (item: NavItem) => {
+  const renderVaultItem = (item: NavItem) => {
     const Icon = item.icon;
-    const isActive = activeSection === item.id;
+    const isActive = realm === "my_vault" && activeSection === item.id;
     return (
       <button
         key={item.id}
@@ -86,22 +94,61 @@ export function SidebarContent({
 
   return (
     <div className="flex h-full flex-col justify-between bg-[var(--bg-canvas)] px-4 pb-5 pt-6 text-[var(--ink-primary)]">
-      <div className="space-y-7">
+      <div className="space-y-6 overflow-y-auto pr-1">
         <button
           type="button"
-          onClick={() => onSelectSection("overview")}
+          onClick={() => onSelectAniVault("schedule")}
           className="flex cursor-pointer items-center gap-3 rounded-[var(--r-md)] px-2 text-left"
-          aria-label="AniVault home"
+          aria-label="AniVault discovery"
         >
           <BrandMark />
           <span className="font-display text-[21px] font-semibold tracking-[-0.03em]">AniVault</span>
         </button>
 
-        <nav className="space-y-6" aria-label="Library sections">
-          <div className="space-y-0.5">{PRIMARY_ITEMS.map(renderItem)}</div>
+        <nav className="space-y-6" aria-label="App navigation">
+          <div className="space-y-1.5">
+            <div className="px-3 text-[13px] font-medium text-[var(--ink-muted)]">AniVault</div>
+            <div className="space-y-0.5">
+              {(
+                [
+                  { id: "schedule", label: "Schedule", icon: CalendarDays },
+                  { id: "recommendations", label: "Recommendations", icon: Sparkles },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => {
+                const isActive = realm === "anivault" && aniVaultTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectAniVault(id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={cn(
+                      "flex h-10 w-full cursor-pointer items-center gap-3 rounded-[var(--r-md)] px-3 text-[14px] font-medium transition-colors",
+                      isActive
+                        ? "bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                        : "text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
+                    )}
+                  >
+                    <Icon
+                      className="h-[18px] w-[18px] shrink-0"
+                      style={isActive ? { color: "var(--accent-default)" } : undefined}
+                      strokeWidth={isActive ? 2.25 : 1.9}
+                    />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="px-3 text-[13px] font-medium text-[var(--ink-muted)]">My-Vault</div>
+            <div className="space-y-0.5">{VAULT_PRIMARY_ITEMS.map(renderVaultItem)}</div>
+          </div>
+
           <div className="space-y-1.5">
             <div className="px-3 text-[13px] font-medium text-[var(--ink-muted)]">Shelves</div>
-            <div className="space-y-0.5">{SHELF_ITEMS.map(renderItem)}</div>
+            <div className="space-y-0.5">{SHELF_ITEMS.map(renderVaultItem)}</div>
           </div>
         </nav>
       </div>

@@ -42,7 +42,7 @@ export function LibraryPulse({ counts, averageRating, onSelect }: LibraryPulsePr
           )}
         </button>
 
-        <div className="scrollbar-none -mx-1 flex items-center gap-1 overflow-x-auto px-1">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           {segments.map((s) => (
             <button
               key={s.id}
@@ -50,7 +50,7 @@ export function LibraryPulse({ counts, averageRating, onSelect }: LibraryPulsePr
               data-stat-cell={s.id}
               onClick={() => onSelect(s.id)}
               className={cn(
-                "group inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 py-1.5 text-[13px] transition-colors hover:bg-[var(--bg-elevated)]",
+                "group inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] transition-colors hover:bg-[var(--bg-elevated)] sm:gap-2 sm:px-3 sm:py-1.5 sm:text-[13px]",
                 s.value === 0 && "opacity-55"
               )}
             >

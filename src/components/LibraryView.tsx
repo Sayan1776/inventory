@@ -26,6 +26,7 @@ import { coverVars } from "@/lib/colors";
 import { cn, prefetchImage } from "@/lib/utils";
 import {
   CONTENT_TYPES,
+  formatRating,
   formatRelativeDate,
   getDisplayProgress,
   getShortStatusLabel,
@@ -262,7 +263,7 @@ export function LibraryView({
             </button>
 
             <div className="flex items-center justify-between gap-4 sm:justify-end">
-              <div className="w-32 space-y-1.5">
+              <div className="w-36 space-y-1.5">
                 <div className="num flex items-center justify-between text-[12.5px]">
                   <span className="font-medium text-[var(--ink-primary)]">
                     {seasonCount > 1 && display.seasonIndex
@@ -272,7 +273,7 @@ export function LibraryView({
                     {display.total ? `/${display.total}` : ""}
                   </span>
                   {entry.rating ? (
-                    <span className="text-[var(--ink-muted)]">{entry.rating}/10</span>
+                    <span className="text-[var(--ink-muted)]">{formatRating(entry.rating)}/10</span>
                   ) : null}
                 </div>
                 {showBar && (

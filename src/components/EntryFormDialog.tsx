@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { RatingSlider } from "@/components/ui/rating-slider";
 import {
   Select,
   SelectContent,
@@ -28,18 +29,22 @@ import { cn } from "@/lib/utils";
 import {
   CONTENT_TYPES,
   computeSeriesRollup,
+  normalizeRating,
   RELEASE_STATUS_META,
+  WEEKDAYS,
   type ContentType,
   type LibraryEntry,
   type PersonalStatus,
   type ReleaseStatus,
   type SeasonEntry,
+  type Weekday,
 } from "@/types/library";
 
 interface EntryFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialEntry: LibraryEntry | null;
+  prefillSuggestion?: AniListSuggestion | null;
   onSave: (
     payload: Omit<LibraryEntry, "id" | "updatedAt"> & { id?: string }
   ) => Promise<void>;
@@ -49,6 +54,7 @@ export function EntryFormDialog({
   open,
   onOpenChange,
   initialEntry,
+  prefillSuggestion,
   onSave,
 }: EntryFormDialogProps) {
   const isEditing = Boolean(initialEntry);
@@ -63,6 +69,7 @@ export function EntryFormDialog({
   const [chainLoading, setChainLoading] = useState(false);
   const [chainCandidates, setChainCandidates] = useState<AniListSeasonCandidate[]>([]);
   const [selectedChainIds, setSelectedChainIds] = useState<number[]>([]);
+  const [chainTotals, setChainTotals] = useState<Record<number, string>>({});
   const [nestSeasons, setNestSeasons] = useState(true);
   const [includeSideFormats, setIncludeSideFormats] = useState(false);
   const chainReqRef = useRef(0);
@@ -75,13 +82,14 @@ export function EntryFormDialog({
   const [releaseStatus, setReleaseStatus] = useState<ReleaseStatus>("airing");
   const [currentProgress, setCurrentProgress] = useState("0");
   const [totalProgress, setTotalProgress] = useState("");
-  const [rating, setRating] = useState("");
+  const [rating, setRating] = useState<number | null>(null);
   const [genre, setGenre] = useState("");
   const [coverImage, setCoverImage] = useState("");
   const [bannerImage, setBannerImage] = useState("");
   const [accentColor, setAccentColor] = useState("");
   const [anilistId, setAnilistId] = useState<number | undefined>(undefined);
   const [anilistUrl, setAnilistUrl] = useState<string | undefined>(undefined);
+  const [releaseDay, setReleaseDay] = useState<Weekday | "none">("none");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -95,6 +103,7 @@ export function EntryFormDialog({
     setChainLoading(false);
     setChainCandidates([]);
     setSelectedChainIds([]);
+    setChainTotals({});
     setNestSeasons(true);
     setIncludeSideFormats(false);
     setFormError(null);
@@ -114,8 +123,8 @@ export function EntryFormDialog({
       );
       setRating(
         initialEntry.rating !== null && initialEntry.rating !== undefined
-          ? String(initialEntry.rating)
-          : ""
+          ? normalizeRating(initialEntry.rating)
+          : null
       );
       setGenre(initialEntry.genre || "");
       setCoverImage(initialEntry.coverImage || "");
@@ -123,6 +132,7 @@ export function EntryFormDialog({
       setAccentColor(initialEntry.accentColor || "");
       setAnilistId(initialEntry.anilistId);
       setAnilistUrl(initialEntry.anilistUrl);
+      setReleaseDay(initialEntry.releaseDay || "none");
       setNotes(initialEntry.notes || "");
     } else {
       setTitle("");
@@ -132,16 +142,20 @@ export function EntryFormDialog({
       setReleaseStatus("airing");
       setCurrentProgress("0");
       setTotalProgress("");
-      setRating("");
+      setRating(null);
       setGenre("");
       setCoverImage("");
       setBannerImage("");
       setAccentColor("");
       setAnilistId(undefined);
       setAnilistUrl(undefined);
+      setReleaseDay("none");
       setNotes("");
+      if (prefillSuggestion) {
+        applySuggestion(prefillSuggestion, true);
+      }
     }
-  }, [open, initialEntry]);
+  }, [open, initialEntry, prefillSuggestion]);
 
   useEffect(() => {
     if (!open || aniQuery.trim().length < 2) {
@@ -171,13 +185,13 @@ export function EntryFormDialog({
     return () => window.clearTimeout(timer);
   }, [open, aniQuery, aniFilterType]);
 
-  const applySuggestion = (s: AniListSuggestion) => {
+  function applySuggestion(s: AniListSuggestion, fromPrefill = false) {
     setTitle(s.title);
     setAltTitle(s.altTitle || "");
     setContentType(s.contentType);
     setReleaseStatus(s.releaseStatus);
     setTotalProgress(s.totalProgress !== null ? String(s.totalProgress) : "");
-    if (personalStatus === "completed" && s.totalProgress !== null && s.totalProgress > 0) {
+    if (!fromPrefill && personalStatus === "completed" && s.totalProgress !== null && s.totalProgress > 0) {
       setCurrentProgress(String(s.totalProgress));
     }
     setGenre(s.genre || "");
@@ -191,6 +205,7 @@ export function EntryFormDialog({
     setFormError(null);
     setChainCandidates([]);
     setSelectedChainIds([]);
+    setChainTotals({});
 
     const reqId = ++chainReqRef.current;
     setChainLoading(true);
@@ -199,6 +214,14 @@ export function EntryFormDialog({
         if (chainReqRef.current !== reqId) return;
         if (chain.seasons.length > 1) {
           setChainCandidates(chain.seasons);
+          const initialTotals: Record<number, string> = {};
+          for (const c of chain.seasons) {
+            initialTotals[c.anilistId] =
+              c.totalProgress !== null && c.totalProgress !== undefined
+                ? String(c.totalProgress)
+                : "";
+          }
+          setChainTotals(initialTotals);
           const mainIds = chain.seasons.filter((c) => c.isMainFormat).map((c) => c.anilistId);
           const directIds = chain.seasons.filter((c) => c.isDirectChain).map((c) => c.anilistId);
           const defaultIds =
@@ -314,8 +337,16 @@ export function EntryFormDialog({
               ? "in_progress"
               : "planned"
             : personalStatus;
+        const rawTotal = (chainTotals[c.anilistId] ?? "").trim();
+        const parsedTotal = rawTotal === "" ? null : Number.parseInt(rawTotal, 10);
+        const seasonTotal =
+          parsedTotal !== null && !Number.isNaN(parsedTotal) && parsedTotal > 0
+            ? parsedTotal
+            : rawTotal === ""
+              ? null
+              : c.totalProgress;
         const seasonProgress =
-          seasonStatus === "completed" && c.totalProgress ? c.totalProgress : 0;
+          seasonStatus === "completed" && seasonTotal ? seasonTotal : 0;
         return {
           id: `season-${c.anilistId}`,
           label: c.suggestedLabel,
@@ -327,16 +358,12 @@ export function EntryFormDialog({
           releaseStatus: c.releaseStatus,
           personalStatus: seasonStatus,
           currentProgress: seasonProgress,
-          totalProgress: c.totalProgress,
+          totalProgress: seasonTotal,
         };
       });
 
       const rollup = computeSeriesRollup(seasons);
-      const rat = rating.trim() === "" ? null : Number.parseInt(rating, 10);
-      if (rat !== null && (Number.isNaN(rat) || rat < 1 || rat > 10)) {
-        setFormError("Rating must be between 1 and 10.");
-        return;
-      }
+      const rat = rating !== null ? normalizeRating(rating) : null;
 
       setSaving(true);
       try {
@@ -353,6 +380,7 @@ export function EntryFormDialog({
           accentColor: accentColor.trim() || undefined,
           anilistId,
           anilistUrl,
+          releaseDay: releaseDay === "none" ? undefined : releaseDay,
           notes: notes.trim() || undefined,
           isSample: false,
         });
@@ -376,11 +404,7 @@ export function EntryFormDialog({
       return;
     }
 
-    const rat = rating.trim() === "" ? null : Number.parseInt(rating, 10);
-    if (rat !== null && (Number.isNaN(rat) || rat < 1 || rat > 10)) {
-      setFormError("Rating must be between 1 and 10.");
-      return;
-    }
+    const rat = rating !== null ? normalizeRating(rating) : null;
 
     const clampedCur = tot !== null ? Math.min(cur, tot) : cur;
     const resolvedStatus: PersonalStatus = editingNested && initialEntry
@@ -413,6 +437,7 @@ export function EntryFormDialog({
         accentColor: accentColor.trim() || undefined,
         anilistId,
         anilistUrl,
+        releaseDay: releaseDay === "none" ? undefined : releaseDay,
         notes: notes.trim() || undefined,
         isSample: false,
       });
@@ -576,37 +601,64 @@ export function EntryFormDialog({
                       )}
                     </div>
 
-                    <div className="max-h-48 w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
+                    <div className="max-h-56 w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
                       {chainCandidates.map((c) => {
                         const checked = selectedChainIds.includes(c.anilistId);
+                        const unitLabel = CONTENT_TYPES[c.contentType].unitLabel;
                         return (
-                          <button
+                          <div
                             key={c.anilistId}
-                            type="button"
-                            onClick={() => toggleChainSeason(c.anilistId)}
-                            className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden px-3 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                            className="flex w-full min-w-0 items-center gap-2 px-3 py-2 transition-colors hover:bg-[var(--bg-elevated)]"
                           >
-                            <span
-                              className={cn(
-                                "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border",
-                                checked
-                                  ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-fg)]"
-                                  : "border-[var(--border-strong)] bg-transparent"
-                              )}
+                            <button
+                              type="button"
+                              onClick={() => toggleChainSeason(c.anilistId)}
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
                             >
-                              {checked && <Check className="h-3 w-3" strokeWidth={3} />}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
-                                {c.suggestedLabel}
+                              <span
+                                className={cn(
+                                  "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border",
+                                  checked
+                                    ? "border-[var(--action)] bg-[var(--action)] text-[var(--action-fg)]"
+                                    : "border-[var(--border-strong)] bg-transparent"
+                                )}
+                              >
+                                {checked && <Check className="h-3 w-3" strokeWidth={3} />}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
+                                  {c.suggestedLabel}
+                                </div>
+                                <div className="truncate text-[12px] text-[var(--ink-muted)]">
+                                  {c.format || CONTENT_TYPES[c.contentType].label}
+                                  {c.seasonYear ? ` · ${c.seasonYear}` : ""}
+                                </div>
                               </div>
-                              <div className="truncate text-[12px] text-[var(--ink-muted)]">
-                                {c.format || CONTENT_TYPES[c.contentType].label}
-                                {c.seasonYear ? ` · ${c.seasonYear}` : ""}
-                                {c.totalProgress ? ` · ${c.totalProgress} ${CONTENT_TYPES[c.contentType].unitLabel}` : ""}
-                              </div>
+                            </button>
+
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Input
+                                type="number"
+                                min={1}
+                                value={chainTotals[c.anilistId] ?? ""}
+                                onChange={(e) =>
+                                  setChainTotals((prev) => ({
+                                    ...prev,
+                                    [c.anilistId]: e.target.value,
+                                  }))
+                                }
+                                placeholder="TBA"
+                                aria-label={`Total ${CONTENT_TYPES[c.contentType].unitFull.toLowerCase()} for ${c.suggestedLabel}`}
+                                className={cn(
+                                  "num h-8 w-16 px-2 text-center text-[12.5px]",
+                                  !checked && "opacity-55"
+                                )}
+                              />
+                              <span className="w-6 text-[11.5px] text-[var(--ink-muted)]">
+                                {unitLabel}
+                              </span>
                             </div>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
@@ -766,18 +818,12 @@ export function EntryFormDialog({
               </>
             )}
 
-            <div className="space-y-1.5">
-              <label htmlFor="entry-rating" className="text-[13px] font-medium text-[var(--ink-secondary)]">
-                Rating, 1 to 10 (optional)
-              </label>
-              <Input
+            <div className="sm:col-span-2">
+              <RatingSlider
                 id="entry-rating"
-                type="number"
-                min={1}
-                max={10}
+                label="Rating (optional)"
                 value={rating}
-                onChange={(e) => setRating(e.target.value)}
-                placeholder="Unrated"
+                onCommit={setRating}
               />
             </div>
 
@@ -796,6 +842,28 @@ export function EntryFormDialog({
                 onChange={(e) => setGenre(e.target.value)}
                 placeholder="Drama, Mystery"
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[13px] font-medium text-[var(--ink-secondary)]">
+                Release day (optional)
+              </label>
+              <Select
+                value={releaseDay}
+                onValueChange={(v) => setReleaseDay(v as Weekday | "none")}
+              >
+                <SelectTrigger aria-label="Weekly release day">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No schedule</SelectItem>
+                  {WEEKDAYS.map((wd) => (
+                    <SelectItem key={wd.id} value={wd.id}>
+                      Every {wd.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">

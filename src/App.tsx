@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
-import { ChevronDown, Moon, Plus, Search, Settings, Sun, X } from "lucide-react";
+import { CalendarDays, Moon, Plus, Search, Settings, Sun, X } from "lucide-react";
 import { BottomNav } from "@/components/BottomNav";
 import { ContinueHero } from "@/components/ContinueHero";
 import { EntryDetailDrawer } from "@/components/EntryDetailDrawer";
 import { EntryFormDialog } from "@/components/EntryFormDialog";
+import { AniVaultView } from "@/components/AniVaultView";
 import { LibraryPulse } from "@/components/LibraryPulse";
 import { LibraryView, type GridDensity } from "@/components/LibraryView";
 import { POSTER_GRID, PosterCard } from "@/components/PosterCard";
 import { Rail, RailItem } from "@/components/Rail";
 import { SettingsDialog } from "@/components/SettingsDialog";
-import { SidebarContent } from "@/components/Sidebar";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Toaster, type ToastItem } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import {
@@ -29,8 +27,16 @@ import {
   updateEntryApi,
 } from "@/lib/api";
 import {
+  fetchWeeklyAnimeSchedule,
+  type AiringScheduleItem,
+  type AniListSuggestion,
+} from "@/lib/anilist";
+import {
   buildProgressStepPatch,
   getProgressRatio,
+  getWeekdayId,
+  type AniVaultTab,
+  type AppRealm,
   type ContentType,
   type LibraryEntry,
   type NavSection,
@@ -42,7 +48,7 @@ import {
 } from "@/types/library";
 
 const VIEW_HEADERS: Record<NavSection, { title: string; subtitle: string }> = {
-  overview: { title: "Home", subtitle: "Pick up where you left off." },
+  overview: { title: "Overview", subtitle: "Pick up where you left off." },
   library: { title: "Library", subtitle: "Everything you track, across every format and shelf." },
   reading: { title: "Reading", subtitle: "Manga and manhwa you are reading right now." },
   watching: { title: "Watching", subtitle: "Anime you are working through." },
@@ -80,8 +86,18 @@ export function App() {
   const [backendConnected, setBackendConnected] = useState(false);
   const [dbPath, setDbPath] = useState<string | undefined>(undefined);
 
+  const [realm, setRealm] = useState<AppRealm>(() => {
+    try {
+      return localStorage.getItem("anivault.activeRealm.v1") === "my_vault"
+        ? "my_vault"
+        : "anivault";
+    } catch {
+      return "anivault";
+    }
+  });
+  const [aniVaultTab, setAniVaultTab] = useState<AniVaultTab>("schedule");
   const [activeSection, setActiveSection] = useState<NavSection>("overview");
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [formatFilter, setFormatFilter] = useState<ContentType | "all">("all");
   const [personalFilter, setPersonalFilter] = useState<PersonalStatus | "all">("all");
@@ -112,9 +128,10 @@ export function App() {
 
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [spotlightEntryId, setSpotlightEntryId] = useState<string | null>(null);
-  const [shelvesMenuOpen, setShelvesMenuOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LibraryEntry | null>(null);
+  const [prefillSuggestion, setPrefillSuggestion] = useState<AniListSuggestion | null>(null);
+  const [todayAirings, setTodayAirings] = useState<AiringScheduleItem[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -168,19 +185,21 @@ export function App() {
     }
   }, [resolvedTheme]);
 
-  const hasOpenOverlay = Boolean(selectedEntryId || formOpen || settingsOpen || mobileNavOpen);
+  const hasOpenOverlay = Boolean(selectedEntryId || formOpen || settingsOpen);
   const overlayStateRef = useRef({
     selectedEntryId,
     formOpen,
     settingsOpen,
-    mobileNavOpen,
+    realm,
+    aniVaultTab,
     activeSection,
     fromPopstate: false,
   });
   overlayStateRef.current.selectedEntryId = selectedEntryId;
   overlayStateRef.current.formOpen = formOpen;
   overlayStateRef.current.settingsOpen = settingsOpen;
-  overlayStateRef.current.mobileNavOpen = mobileNavOpen;
+  overlayStateRef.current.realm = realm;
+  overlayStateRef.current.aniVaultTab = aniVaultTab;
   overlayStateRef.current.activeSection = activeSection;
 
   useEffect(() => {
@@ -203,9 +222,10 @@ export function App() {
         else if (s.formOpen) {
           setFormOpen(false);
           setEditingEntry(null);
+          setPrefillSuggestion(null);
         } else if (s.selectedEntryId) setSelectedEntryId(null);
-        else if (s.mobileNavOpen) setMobileNavOpen(false);
-        else if (s.activeSection !== "overview") setActiveSection("overview");
+        else if (s.realm === "my_vault" && s.activeSection !== "overview") setActiveSection("overview");
+        else if (s.realm === "anivault" && s.aniVaultTab !== "schedule") setAniVaultTab("schedule");
         else void CapApp.minimizeApp();
       });
       return () => {
@@ -215,7 +235,7 @@ export function App() {
 
     const onPopState = () => {
       const s = overlayStateRef.current;
-      if (!s.settingsOpen && !s.formOpen && !s.selectedEntryId && !s.mobileNavOpen) {
+      if (!s.settingsOpen && !s.formOpen && !s.selectedEntryId) {
         return;
       }
       s.fromPopstate = true;
@@ -223,8 +243,8 @@ export function App() {
       else if (s.formOpen) {
         setFormOpen(false);
         setEditingEntry(null);
+        setPrefillSuggestion(null);
       } else if (s.selectedEntryId) setSelectedEntryId(null);
-      else if (s.mobileNavOpen) setMobileNavOpen(false);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -240,6 +260,7 @@ export function App() {
           target.isContentEditable);
       if ((e.key === "/" && !inEditable) || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")) {
         e.preventDefault();
+        setMobileSearchOpen(true);
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
       }
@@ -247,6 +268,44 @@ export function App() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  const hasActiveAnimeIds = useMemo(
+    () =>
+      entries.some(
+        (e) =>
+          e.contentType === "anime" &&
+          e.personalStatus !== "completed" &&
+          e.personalStatus !== "dropped" &&
+          (Boolean(e.anilistId) || Boolean(e.seasons?.some((s) => Boolean(s.anilistId))))
+      ),
+    [entries]
+  );
+
+  useEffect(() => {
+    if (loading || !hasActiveAnimeIds) {
+      setTodayAirings([]);
+      return;
+    }
+    let cancelled = false;
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const end = new Date(start);
+    end.setDate(start.getDate() + 1);
+    const startUnix = Math.floor(start.getTime() / 1000);
+    const endUnix = Math.floor(end.getTime() / 1000) - 1;
+
+    void fetchWeeklyAnimeSchedule(startUnix, endUnix)
+      .then((items) => {
+        if (!cancelled) setTodayAirings(items);
+      })
+      .catch(() => {
+        // Ignore offline/network errors on passive Home schedule lookup
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loading, hasActiveAnimeIds]);
 
   const counts = useMemo<Record<NavSection, number>>(
     () => ({
@@ -389,13 +448,41 @@ export function App() {
     [entries, selectedEntryId]
   );
 
+  const handleSelectRealm = useCallback((next: AppRealm) => {
+    setRealm(next);
+    setSearchQuery("");
+    setMobileSearchOpen(false);
+    try {
+      localStorage.setItem("anivault.activeRealm.v1", next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleSelectAniVault = useCallback((tab: AniVaultTab) => {
+    setRealm("anivault");
+    setAniVaultTab(tab);
+    setSearchQuery("");
+    setMobileSearchOpen(false);
+    try {
+      localStorage.setItem("anivault.activeRealm.v1", "anivault");
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const handleSelectSection = (section: NavSection) => {
+    setRealm("my_vault");
     setActiveSection(section);
     setFormatFilter("all");
     setPersonalFilter("all");
     setReleaseFilter("all");
     setGenreFilter("all");
-    setMobileNavOpen(false);
+    try {
+      localStorage.setItem("anivault.activeRealm.v1", "my_vault");
+    } catch {
+      // ignore storage errors
+    }
   };
 
   const handleChangeTheme = async (mode: ThemeMode) => {
@@ -501,6 +588,7 @@ export function App() {
       pushToast({ title: payload.title, detail: "Added to your vault" });
     }
     setEditingEntry(null);
+    setPrefillSuggestion(null);
   };
 
   const handleDelete = async (id: string) => {
@@ -547,17 +635,102 @@ export function App() {
     genreFilter !== "all";
 
   const goLibrary = (personal: PersonalStatus | "all" = "all", format: ContentType | "all" = "all") => {
+    setRealm("my_vault");
     setActiveSection("library");
     setFormatFilter(format);
     setPersonalFilter(personal);
     setReleaseFilter("all");
-    setMobileNavOpen(false);
   };
 
   const openAdd = () => {
     setEditingEntry(null);
+    setPrefillSuggestion(null);
     setFormOpen(true);
   };
+
+  const handleOpenAddWithPrefill = useCallback((media: AniListSuggestion) => {
+    setEditingEntry(null);
+    setPrefillSuggestion(media);
+    setFormOpen(true);
+  }, []);
+
+  const handleQuickPlan = useCallback(
+    async (media: AniListSuggestion) => {
+      const res = await createEntryApi({
+        title: media.title,
+        altTitle: media.altTitle,
+        contentType: media.contentType,
+        personalStatus: "planned",
+        releaseStatus: media.releaseStatus,
+        currentProgress: 0,
+        totalProgress: media.totalProgress,
+        genre: media.genre,
+        coverImage: media.coverImage || undefined,
+        bannerImage: media.bannerImage,
+        accentColor: media.accentColor,
+        anilistId: media.anilistId,
+        anilistUrl: media.anilistUrl,
+        isSample: false,
+      });
+      setEntries(res.entries);
+      setBackendConnected(res.backendConnected);
+      pushToast({ title: media.title, detail: "Added to Planned" });
+    },
+    [pushToast]
+  );
+
+  const droppingToday = useMemo(() => {
+    const todayId = getWeekdayId();
+    const byAni = new Map<number, LibraryEntry>();
+    for (const e of entries) {
+      if (e.anilistId) byAni.set(e.anilistId, e);
+      for (const s of e.seasons || []) {
+        if (s.anilistId) byAni.set(s.anilistId, e);
+      }
+    }
+
+    const items: Array<{ key: string; entry: LibraryEntry; subtitle: string }> = [];
+    const seenIds = new Set<string>();
+
+    for (const air of todayAirings) {
+      const match = byAni.get(air.media.anilistId);
+      if (
+        match &&
+        match.personalStatus !== "completed" &&
+        match.personalStatus !== "dropped" &&
+        !seenIds.has(match.id)
+      ) {
+        seenIds.add(match.id);
+        const clock = new Date(air.airingAt * 1000).toLocaleTimeString(undefined, {
+          hour: "numeric",
+          minute: "2-digit",
+        });
+        items.push({
+          key: `air-${air.scheduleId}`,
+          entry: match,
+          subtitle: `Ep. ${air.episode} · ${clock}`,
+        });
+      }
+    }
+
+    for (const e of entries) {
+      if (
+        e.releaseDay === todayId &&
+        e.personalStatus !== "completed" &&
+        e.personalStatus !== "dropped" &&
+        !seenIds.has(e.id)
+      ) {
+        seenIds.add(e.id);
+        items.push({
+          key: `day-${e.id}`,
+          entry: e,
+          subtitle: e.contentType === "anime" ? "Airs today" : "Drops today",
+        });
+      }
+    }
+
+    return items;
+  }, [entries, todayAirings]);
 
   const averageRating = useMemo(() => {
     const rated = entries.filter((e) => typeof e.rating === "number" && e.rating > 0);
@@ -582,186 +755,38 @@ export function App() {
       onClick={handleToggleTheme}
       data-testid="theme-toggle-btn"
       aria-label={resolvedTheme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-      className="rounded-full"
+      className="h-8 w-8 rounded-full sm:h-9 sm:w-9"
     >
-      {resolvedTheme === "dark" ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+      {resolvedTheme === "dark" ? (
+        <Sun className="h-4 w-4 sm:h-[17px] sm:w-[17px]" />
+      ) : (
+        <Moon className="h-4 w-4 sm:h-[17px] sm:w-[17px]" />
+      )}
     </Button>
   );
 
   const NAV_PILLS: Array<{ id: NavSection; label: string }> = [
-    { id: "overview", label: "Home" },
+    { id: "overview", label: "Overview" },
     { id: "library", label: "Library" },
     { id: "watching", label: "Watching" },
     { id: "reading", label: "Reading" },
   ];
 
-  const EXTRA_SHELVES: Array<{ id: NavSection; label: string; color: string }> = [
-    { id: "planned", label: "Planned", color: "var(--st-planned)" },
-    { id: "on_hold", label: "On hold", color: "var(--st-on_hold)" },
-    { id: "completed", label: "Completed", color: "var(--st-completed)" },
-    { id: "dropped", label: "Dropped", color: "var(--st-dropped)" },
-  ];
-
-  const onExtraShelf = EXTRA_SHELVES.some((s) => s.id === activeSection);
-  const activeExtraShelf = EXTRA_SHELVES.find((s) => s.id === activeSection);
-
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
-      {/* Mobile shelves sheet */}
-      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent side="left" className="p-0" hideClose>
-          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
-          <SidebarContent
-            activeSection={activeSection}
-            onSelectSection={handleSelectSection}
-            counts={counts}
-            themeMode={themeMode}
-            resolvedTheme={resolvedTheme}
-            onToggleTheme={handleToggleTheme}
-            onOpenSettings={() => {
-              setMobileNavOpen(false);
-              setSettingsOpen(true);
-            }}
-            backendConnected={backendConnected}
-          />
-        </SheetContent>
-      </Sheet>
-
-      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] pt-[env(safe-area-inset-top)] backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1360px] items-center gap-3 px-4 py-2.5 sm:px-6 lg:px-10">
-          <button
-            type="button"
-            onClick={() => handleSelectSection("overview")}
-            className="flex shrink-0 cursor-pointer items-center gap-2.5 rounded-[var(--r-md)] py-1 pr-1 text-left"
-            aria-label="AniVault home"
-          >
-            <BrandMark className="h-8 w-8" />
-            <span className="font-display hidden text-[19px] font-semibold tracking-[-0.03em] sm:inline">
-              AniVault
-            </span>
-          </button>
-
-          <nav
-            aria-label="Primary sections"
-            className="hidden items-center gap-0.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1 lg:flex"
-          >
-            {NAV_PILLS.map((item) => {
-              const active = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  data-nav={item.id}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => handleSelectSection(item.id)}
-                  className={cn(
-                    "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-medium transition-colors",
-                    active
-                      ? "bg-[var(--action)] text-[var(--action-fg)]"
-                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                  )}
-                >
-                  <span>{item.label}</span>
-                  {item.id !== "overview" && (
-                    <span
-                      className={cn(
-                        "num text-[12px]",
-                        active ? "opacity-75" : "text-[var(--ink-muted)]"
-                      )}
-                    >
-                      {counts[item.id]}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            <Popover open={shelvesMenuOpen} onOpenChange={setShelvesMenuOpen}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className={cn(
-                    "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full px-3 text-[13.5px] font-medium transition-colors",
-                    onExtraShelf
-                      ? "bg-[var(--action)] text-[var(--action-fg)]"
-                      : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                  )}
-                >
-                  <span>{activeExtraShelf ? activeExtraShelf.label : "Shelves"}</span>
-                  <ChevronDown className="h-3.5 w-3.5 opacity-75" />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent align="start" className="w-56 p-1.5">
-                <div className="space-y-0.5">
-                  {EXTRA_SHELVES.map((shelf) => {
-                    const active = activeSection === shelf.id;
-                    return (
-                      <button
-                        key={shelf.id}
-                        type="button"
-                        data-nav={shelf.id}
-                        onClick={() => {
-                          handleSelectSection(shelf.id);
-                          setShelvesMenuOpen(false);
-                        }}
-                        className={cn(
-                          "flex h-9 w-full cursor-pointer items-center justify-between rounded-[var(--r-sm)] px-3 text-[13.5px] font-medium transition-colors",
-                          active
-                            ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)]"
-                            : "text-[var(--ink-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)]"
-                        )}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-2 w-2 rounded-full"
-                            style={{ background: shelf.color }}
-                          />
-                          {shelf.label}
-                        </span>
-                        <span className="num text-[12.5px] text-[var(--ink-muted)]">
-                          {counts[shelf.id]}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </PopoverContent>
-            </Popover>
-          </nav>
-
-          <div className="relative min-w-0 flex-1 lg:ml-auto lg:max-w-[280px] xl:max-w-[340px]">
-            <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--ink-muted)]" />
-            <Input
-              ref={searchInputRef}
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search titles and genres"
-              aria-label="Search library"
-              data-testid="global-search-input"
-              className="rounded-full bg-[var(--bg-surface)] pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
-            />
-            {searchQuery ? (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2 top-2 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <kbd
-                aria-hidden="true"
-                className="pointer-events-none absolute right-3 top-2.5 hidden h-5 min-w-5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)] lg:inline-flex"
-              >
-                /
-              </kbd>
-            )}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-[var(--bg-glass)] pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+        {/* Row 1: Clean Brand Anchor Left · Bold Masthead Center · Search & Actions Right */}
+        <div className="mx-auto grid max-w-[1360px] grid-cols-2 items-center gap-x-2 gap-y-2 px-4 pt-2.5 pb-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:gap-4 sm:px-6 sm:pt-3 lg:px-10">
+          {/* Left wing: BrandMark alone */}
+          <div className="order-1 flex items-center gap-2.5 justify-self-start">
+            <button
+              type="button"
+              onClick={() => handleSelectAniVault("schedule")}
+              className="flex shrink-0 cursor-pointer items-center rounded-[var(--r-md)] transition-opacity hover:opacity-85"
+              aria-label="AniVault home"
+            >
+              <BrandMark className="h-7 w-7 sm:h-8 sm:w-8" />
+            </button>
             <span
               className="hidden h-2 w-2 rounded-full xl:inline-block"
               style={{
@@ -775,6 +800,123 @@ export function App() {
                     : "Saved on this device"
               }
             />
+          </div>
+
+          {/* Centerpiece: Bold Main Header Switcher */}
+          <nav
+            role="tablist"
+            aria-label="Main workspaces"
+            className="order-3 col-span-2 flex items-center justify-center gap-5 justify-self-center sm:order-2 sm:col-span-1 sm:gap-6"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realm === "anivault"}
+              data-testid="realm-anivault-btn"
+              onClick={() => handleSelectRealm("anivault")}
+              className={cn(
+                "font-display relative flex shrink-0 cursor-pointer flex-col items-center px-1 pb-2 pt-0.5 text-[22px] font-bold leading-none tracking-[-0.04em] transition-colors sm:text-[26px] lg:text-[28px]",
+                realm === "anivault"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+              )}
+            >
+              <span>AniVault</span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-1.5 h-[2.5px] w-5 rounded-full transition-opacity duration-200",
+                  realm === "anivault"
+                    ? "bg-[var(--accent-default)] opacity-100"
+                    : "opacity-0"
+                )}
+              />
+            </button>
+
+            <span
+              aria-hidden="true"
+              className="mb-2 h-4 w-px shrink-0 bg-[var(--border-strong)] sm:h-5"
+            />
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={realm === "my_vault"}
+              data-testid="realm-myvault-btn"
+              onClick={() => handleSelectRealm("my_vault")}
+              className={cn(
+                "font-display relative flex shrink-0 cursor-pointer flex-col items-center px-1 pb-2 pt-0.5 text-[22px] font-bold leading-none tracking-[-0.04em] transition-colors sm:text-[26px] lg:text-[28px]",
+                realm === "my_vault"
+                  ? "text-[var(--ink-primary)]"
+                  : "text-[var(--ink-muted)] hover:text-[var(--ink-secondary)]"
+              )}
+            >
+              <span className="inline-flex items-baseline gap-1.5">
+                <span>My-Vault</span>
+                <span
+                  className={cn(
+                    "num font-sans text-[11.5px] font-semibold tracking-normal",
+                    realm === "my_vault" ? "text-[var(--ink-secondary)]" : "text-[var(--ink-muted)]"
+                  )}
+                >
+                  {counts.library}
+                </span>
+              </span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  "mt-1.5 h-[2.5px] w-5 rounded-full transition-opacity duration-200",
+                  realm === "my_vault"
+                    ? "bg-[var(--accent-default)] opacity-100"
+                    : "opacity-0"
+                )}
+              />
+            </button>
+          </nav>
+
+          {/* Right wing: Search · Theme · Settings · Add */}
+          <div className="order-2 flex shrink-0 items-center justify-end gap-1.5 justify-self-end sm:order-3 sm:gap-2">
+            <div className="relative hidden xl:block xl:w-[210px]">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+              <Input
+                ref={searchInputRef}
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+                aria-label={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+                data-testid="global-search-input"
+                className="h-9 rounded-full bg-[var(--bg-surface)] pl-9 pr-8 text-[13px] [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)] transition-colors hover:bg-[var(--bg-interactive)] hover:text-[var(--ink-primary)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <kbd
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2.5 top-2 inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] border border-[var(--border-strong)] px-1.5 text-[11px] font-medium text-[var(--ink-muted)]"
+                >
+                  /
+                </kbd>
+              )}
+            </div>
+
+            <Button
+              type="button"
+              variant={mobileSearchOpen || Boolean(searchQuery) ? "default" : "secondary"}
+              size="icon"
+              onClick={() => setMobileSearchOpen((prev) => !prev)}
+              aria-label="Toggle search"
+              className="h-8 w-8 shrink-0 rounded-full sm:h-9 sm:w-9 xl:hidden"
+            >
+              <Search className="h-4 w-4" />
+            </Button>
             {themeToggleButton}
             <Button
               type="button"
@@ -783,36 +925,175 @@ export function App() {
               onClick={() => setSettingsOpen(true)}
               data-testid="settings-btn"
               aria-label="Settings and backup"
-              className="rounded-full"
+              className="h-8 w-8 rounded-full sm:h-9 sm:w-9"
             >
-              <Settings className="h-[18px] w-[18px]" />
+              <Settings className="h-4 w-4 sm:h-[17px] sm:w-[17px]" />
             </Button>
             <Button
               type="button"
               onClick={openAdd}
               data-testid="add-title-btn"
-              className="hidden rounded-full pl-3.5 pr-4 sm:inline-flex"
+              className="hidden h-9 rounded-full pl-3.5 pr-4 sm:inline-flex"
             >
               <Plus className="h-4 w-4" strokeWidth={2.5} />
               <span>Add title</span>
             </Button>
           </div>
         </div>
+
+        {/* Row 2: Modern Floating Centered Section Capsule */}
+        <div className="mx-auto max-w-[1360px] px-3 pb-2.5 pt-0.5 sm:px-6 lg:px-10">
+          {realm === "anivault" ? (
+            <nav
+              aria-label="AniVault sections"
+              className="scrollbar-none mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 p-1"
+            >
+              {(
+                [
+                  { id: "schedule", label: "Schedule" },
+                  { id: "recommendations", label: "Recommendations" },
+                ] as const
+              ).map((item) => {
+                const active = aniVaultTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-nav={`anivault-${item.id}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => handleSelectAniVault(item.id)}
+                    className={cn(
+                      "inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-full px-4 text-[13px] font-medium transition-colors",
+                      active
+                        ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)] ring-1 ring-white/10"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    )}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-[var(--accent-default)]"
+                      />
+                    )}
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          ) : (
+            <nav
+              aria-label="My-Vault sections"
+              className="scrollbar-none mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/85 p-1"
+            >
+              {NAV_PILLS.map((item) => {
+                const isSubShelf =
+                  activeSection === "planned" ||
+                  activeSection === "on_hold" ||
+                  activeSection === "completed" ||
+                  activeSection === "dropped";
+                const active =
+                  item.id === "library"
+                    ? activeSection === "library" || isSubShelf
+                    : activeSection === item.id;
+                const dotColor =
+                  item.id === "watching"
+                    ? "var(--st-watching)"
+                    : item.id === "reading"
+                      ? "var(--st-reading)"
+                      : "var(--accent-default)";
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-nav={item.id}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => handleSelectSection(item.id)}
+                    className={cn(
+                      "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-medium transition-colors sm:px-3.5 sm:text-[13px]",
+                      active
+                        ? "bg-[var(--bg-interactive)] text-[var(--ink-primary)] ring-1 ring-white/10"
+                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                    )}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: dotColor }}
+                      />
+                    )}
+                    <span>{item.label}</span>
+                    {item.id !== "overview" && (
+                      <span
+                        className={cn(
+                          "num text-[11.5px]",
+                          active ? "text-[var(--ink-secondary)]" : "text-[var(--ink-muted)]"
+                        )}
+                      >
+                        {counts[item.id]}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </div>
+
+        {(mobileSearchOpen || Boolean(searchQuery)) && (
+          <div className="border-t border-[var(--border-subtle)] px-3 py-2 xl:hidden">
+            <div className="relative mx-auto max-w-[460px]">
+              <Search className="pointer-events-none absolute left-3.5 top-2.5 h-4 w-4 text-[var(--ink-muted)]" />
+              <Input
+                type="search"
+                autoFocus={mobileSearchOpen}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+                aria-label={realm === "anivault" ? "Search AniList" : "Search My-Vault"}
+                className="h-9 rounded-full bg-[var(--bg-surface)] pl-10 pr-10 text-[13.5px] [&::-webkit-search-cancel-button]:hidden"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[var(--ink-muted)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
-      <main className="w-full flex-1 pb-28 lg:pb-14">
+      <main className="w-full flex-1 pb-24 sm:pb-12">
         <div
           key={
             loading
               ? "loading"
-              : activeSection === "overview" && searchQuery.trim()
-                ? "overview-search"
-                : activeSection
+              : realm === "anivault"
+                ? `anivault-${aniVaultTab}`
+                : activeSection === "overview" && searchQuery.trim()
+                  ? "overview-search"
+                  : `vault-${activeSection}`
           }
           className="av-screen-enter"
         >
           {loading ? (
             <HomeSkeleton />
+          ) : realm === "anivault" ? (
+            <AniVaultView
+              entries={entries}
+              tab={aniVaultTab}
+              searchQuery={searchQuery}
+              onClearSearch={() => setSearchQuery("")}
+              onOpenDetail={handleOpenDetail}
+              onIncrement={handleIncrement}
+              onQuickPlan={handleQuickPlan}
+              onOpenAddWithPrefill={handleOpenAddWithPrefill}
+            />
           ) : activeSection === "overview" ? (
             searchQuery.trim() ? (
               <section className="mx-auto max-w-[1360px] space-y-6 px-4 pt-6 sm:px-6 lg:px-10 lg:pt-8">
@@ -864,6 +1145,59 @@ export function App() {
                 <div className="mx-auto max-w-[1360px] space-y-11 px-4 pt-8 sm:px-6 lg:px-10 lg:pt-10">
                   {entries.length > 0 && (
                     <LibraryPulse counts={counts} averageRating={averageRating} onSelect={handleSelectSection} />
+                  )}
+
+                  {droppingToday.length > 0 && (
+                    <section className="space-y-3" aria-label="Dropping today">
+                      <div className="flex items-baseline justify-between gap-3">
+                        <h2 className="flex items-center gap-2 font-display text-[20px] font-semibold text-[var(--ink-primary)]">
+                          <CalendarDays className="h-4.5 w-4.5 text-[var(--accent-default)]" />
+                          <span>Dropping today</span>
+                          <span className="num text-[14px] font-medium text-[var(--ink-muted)]">
+                            {droppingToday.length}
+                          </span>
+                        </h2>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectAniVault("schedule")}
+                          className="cursor-pointer rounded-[var(--r-sm)] px-2 py-1 text-[13px] font-medium text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)]"
+                        >
+                          Open in AniVault
+                        </button>
+                      </div>
+                      <div className="scrollbar-none -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+                        {droppingToday.map(({ key, entry, subtitle }) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => handleOpenDetail(entry)}
+                            className="flex min-w-[230px] max-w-[280px] shrink-0 cursor-pointer items-center gap-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
+                          >
+                            <div className="h-12 w-9 shrink-0 overflow-hidden rounded-[6px] bg-[var(--bg-interactive)]">
+                              {entry.coverImage ? (
+                                <img
+                                  src={entry.coverImage}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <div className="font-display flex h-full w-full items-center justify-center text-[13px] font-semibold">
+                                  {entry.title.slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                                {entry.title}
+                              </div>
+                              <div className="truncate text-[12px] font-medium text-[var(--accent-default)]">
+                                {subtitle}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
                   )}
 
                   {alsoInProgress.length > 0 && (
@@ -964,7 +1298,7 @@ export function App() {
         </div>
       </main>
 
-      <footer className="mx-auto w-full max-w-[1360px] px-4 pb-24 text-[12.5px] text-[var(--ink-muted)] sm:px-6 lg:px-10 lg:pb-8">
+      <footer className="mx-auto w-full max-w-[1360px] px-4 pb-24 text-[12.5px] text-[var(--ink-muted)] sm:px-6 sm:pb-8 lg:px-10">
         <a
           href="https://anilist.co"
           target="_blank"
@@ -975,13 +1309,7 @@ export function App() {
         </a>
       </footer>
 
-      <BottomNav
-        active={activeSection}
-        onHome={() => handleSelectSection("overview")}
-        onLibrary={() => handleSelectSection("library")}
-        onAdd={openAdd}
-        onShelves={() => setMobileNavOpen(true)}
-      />
+      <BottomNav onAdd={openAdd} />
 
       <Toaster toasts={toasts} onDismiss={dismissToast} />
 
@@ -989,9 +1317,13 @@ export function App() {
         open={formOpen}
         onOpenChange={(open) => {
           setFormOpen(open);
-          if (!open) setEditingEntry(null);
+          if (!open) {
+            setEditingEntry(null);
+            setPrefillSuggestion(null);
+          }
         }}
         initialEntry={editingEntry}
+        prefillSuggestion={prefillSuggestion}
         onSave={handleSaveForm}
       />
 
