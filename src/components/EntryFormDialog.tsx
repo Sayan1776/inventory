@@ -436,7 +436,7 @@ export function EntryFormDialog({
 
         {/* Live AniList Metadata Lookup */}
         {!isEditing && (
-          <div className="space-y-3 rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-4">
+          <div className="min-w-0 space-y-3 overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label
                 htmlFor="anilist-search-input"
@@ -455,8 +455,8 @@ export function EntryFormDialog({
               </a>
             </div>
 
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <div className="relative flex-1">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+              <div className="relative min-w-0 flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--ink-muted)]" />
                 <Input
                   id="anilist-search-input"
@@ -496,13 +496,13 @@ export function EntryFormDialog({
             )}
 
             {aniResults.length > 0 && (
-              <div className="max-h-56 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)]">
+              <div className="max-h-56 w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden rounded-[var(--r-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)]">
                 {aniResults.map((s) => (
                   <button
                     key={s.anilistId}
                     type="button"
                     onClick={() => applySuggestion(s)}
-                    className="flex w-full items-center gap-3 p-2.5 text-left hover:bg-[var(--bg-elevated)] cursor-pointer"
+                    className="flex w-full min-w-0 items-center gap-3 overflow-hidden p-2.5 text-left hover:bg-[var(--bg-elevated)] cursor-pointer"
                   >
                     <img
                       src={s.coverImage}
@@ -535,12 +535,12 @@ export function EntryFormDialog({
             )}
 
             {chainCandidates.length > 1 && (
-              <div className="space-y-3 rounded-[var(--r-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0 space-y-3 overflow-hidden rounded-[var(--r-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-3.5">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => setNestSeasons((prev) => !prev)}
-                    className="flex cursor-pointer items-center gap-2.5 text-left text-[13.5px] font-semibold text-[var(--ink-primary)]"
+                    className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 text-left text-[13.5px] font-semibold text-[var(--ink-primary)]"
                   >
                     <span
                       className={cn(
@@ -552,8 +552,10 @@ export function EntryFormDialog({
                     >
                       {nestSeasons && <Check className="h-3 w-3" strokeWidth={3} />}
                     </span>
-                    <Layers className="h-4 w-4 text-[var(--accent-default)]" />
-                    <span>Nest {chainCandidates.length} connected releases under one title</span>
+                    <Layers className="h-4 w-4 shrink-0 text-[var(--accent-default)]" />
+                    <span className="min-w-0 break-words">
+                      Nest {chainCandidates.length} connected releases under one title
+                    </span>
                   </button>
                 </div>
 
@@ -574,7 +576,7 @@ export function EntryFormDialog({
                       )}
                     </div>
 
-                    <div className="max-h-48 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
+                    <div className="max-h-48 w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)]">
                       {chainCandidates.map((c) => {
                         const checked = selectedChainIds.includes(c.anilistId);
                         return (
@@ -582,7 +584,7 @@ export function EntryFormDialog({
                             key={c.anilistId}
                             type="button"
                             onClick={() => toggleChainSeason(c.anilistId)}
-                            className="flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]"
+                            className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden px-3 py-2 text-left transition-colors hover:bg-[var(--bg-elevated)]"
                           >
                             <span
                               className={cn(
@@ -615,7 +617,7 @@ export function EntryFormDialog({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-5">
           {formError && (
             <div
               role="alert"
@@ -625,7 +627,7 @@ export function EntryFormDialog({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-4 *:min-w-0 sm:grid-cols-2">
             <div className="sm:col-span-2 ">
               <div className="font-display text-[16px] font-semibold text-[var(--ink-primary)]">Details</div>
               <div className="mt-2 h-px bg-[var(--border-subtle)]" />
@@ -800,12 +802,13 @@ export function EntryFormDialog({
               <label htmlFor="entry-cover" className="text-[13px] font-medium text-[var(--ink-secondary)]">
                 Cover image (optional)
               </label>
-              <div className="flex gap-2">
+              <div className="flex min-w-0 gap-2">
                 <Input
                   id="entry-cover"
                   value={coverImage}
                   onChange={(e) => setCoverImage(e.target.value)}
                   placeholder="Paste a link or upload"
+                  className="min-w-0 flex-1"
                 />
                 <input
                   ref={fileInputRef}
@@ -838,7 +841,7 @@ export function EntryFormDialog({
             </div>
           </div>
 
-          <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 flex-row justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-6 py-4 sm:-mx-7 sm:-mb-7 sm:px-7">
+          <DialogFooter className="sticky bottom-0 -mx-5 -mb-5 flex-row justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:-mx-7 sm:-mb-7 sm:px-7 sm:pb-4">
             <Button
               type="button"
               variant="secondary"

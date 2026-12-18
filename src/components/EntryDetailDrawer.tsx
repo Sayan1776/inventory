@@ -606,7 +606,7 @@ export function EntryDetailDrawer({
               )}
 
               {addSeasonOpen && (
-                <div className="space-y-3 rounded-[var(--r-lg)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5">
+                <div className="min-w-0 space-y-3 overflow-hidden rounded-[var(--r-lg)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-3.5">
                   {/* Search AniList for any season/sequel */}
                   <div className="space-y-2">
                     <div className="relative">
@@ -627,15 +627,15 @@ export function EntryDetailDrawer({
                     )}
 
                     {seasonAniResults.length > 0 && (
-                      <div className="max-h-44 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                      <div className="max-h-44 w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                         {seasonAniResults.map((s) => (
                           <button
                             key={s.anilistId}
                             type="button"
                             onClick={() => void handleAttachSuggestionAsSeason(s)}
-                            className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--bg-elevated)]"
+                            className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 overflow-hidden px-3 py-2 text-left hover:bg-[var(--bg-elevated)]"
                           >
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
                                 {s.title}
                               </div>
@@ -678,15 +678,15 @@ export function EntryDetailDrawer({
                       )}
 
                       {sequelSuggestions.length > 0 && (
-                        <div className="max-h-40 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+                        <div className="max-h-40 w-full min-w-0 divide-y divide-[var(--border-subtle)] overflow-y-auto overflow-x-hidden rounded-[var(--r-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
                           {sequelSuggestions.map((cand) => (
                             <button
                               key={cand.anilistId}
                               type="button"
                               onClick={() => void handleAttachAniListSeason(cand)}
-                              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[var(--bg-elevated)]"
+                              className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2 overflow-hidden px-3 py-2 text-left hover:bg-[var(--bg-elevated)]"
                             >
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1">
                                 <div className="truncate text-[13px] font-medium text-[var(--ink-primary)]">
                                   {cand.suggestedLabel}
                                 </div>

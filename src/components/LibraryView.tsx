@@ -164,7 +164,7 @@ export function LibraryView({
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
-            className="inline-flex rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
+            className="scrollbar-none inline-flex max-w-full overflow-x-auto rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-1"
             role="tablist"
             aria-label="Filter by format"
           >
@@ -178,7 +178,7 @@ export function LibraryView({
                   aria-selected={active}
                   onClick={() => onChangeFormatFilter(tab.id)}
                   className={cn(
-                    "h-8 cursor-pointer rounded-full px-4 text-[13.5px] font-medium transition-colors duration-150",
+                    "h-8 shrink-0 cursor-pointer rounded-full px-3.5 text-[13.5px] font-medium transition-colors duration-150 sm:px-4",
                     active
                       ? "bg-[var(--action)] text-[var(--action-fg)]"
                       : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
@@ -190,8 +190,8 @@ export function LibraryView({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="w-[190px]">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="min-w-[150px] flex-1 sm:w-[190px] sm:flex-none">
               <Select value={sortBy} onValueChange={(val) => onChangeSortBy(val as SortKey)}>
                 <SelectTrigger aria-label="Sort titles" className="h-10 rounded-full pl-4">
                   <SelectValue placeholder="Sort by" />

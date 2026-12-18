@@ -28,7 +28,7 @@ const AlertDialogContent = React.forwardRef<
     <AlertDialogPrimitive.Content
       ref={ref}
       className={cn(
-        "av-dialog-anim fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--r-xl)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 text-[var(--ink-primary)] shadow-[var(--shadow-pop)]",
+        "av-dialog-anim fixed left-1/2 top-1/2 z-50 grid grid-cols-[minmax(0,1fr)] w-[calc(100vw-24px)] sm:w-[calc(100%-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--r-xl)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 sm:p-6 text-[var(--ink-primary)] overflow-x-hidden shadow-[var(--shadow-pop)]",
         className
       )}
       {...props}

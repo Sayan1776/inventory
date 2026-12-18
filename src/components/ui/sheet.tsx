@@ -22,7 +22,7 @@ const SheetOverlay = React.forwardRef<
 SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 
 const sheetVariants = cva(
-  "fixed z-50 gap-4 bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-strong)] overflow-y-auto overscroll-contain [contain:layout_style]",
+  "fixed z-50 gap-4 bg-[var(--bg-surface)] text-[var(--ink-primary)] border-[var(--border-strong)] overflow-y-auto overflow-x-hidden overscroll-contain [contain:layout_style]",
   {
     variants: {
       side: {

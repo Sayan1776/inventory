@@ -32,7 +32,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "av-dialog-anim fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-32px)] max-w-2xl -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--r-xl)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-6 sm:p-7 text-[var(--ink-primary)] max-h-[90vh] overflow-y-auto overscroll-contain shadow-[var(--shadow-pop)]",
+        "av-dialog-anim fixed left-1/2 top-1/2 z-50 grid grid-cols-[minmax(0,1fr)] w-[calc(100vw-24px)] sm:w-[calc(100%-32px)] max-w-2xl -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--r-xl)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 sm:p-7 text-[var(--ink-primary)] max-h-[90vh] overflow-y-auto overflow-x-hidden overscroll-contain shadow-[var(--shadow-pop)]",
         className
       )}
       {...props}
